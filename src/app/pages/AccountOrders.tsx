@@ -1,0 +1,276 @@
+import { useState, useEffect } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
+import { fetchOrders, updateOrderStatus } from '../../lib/api';
+import { formatNaira } from '../../lib/utils';
+import { Package, ChevronDown, ChevronUp, Clock, Truck, CheckCircle, ExternalLink, Zap, X, ShoppingCart, AlertTriangle } from 'lucide-react';
+import { format } from 'date-fns';
+import { Link, useNavigate } from 'react-router';
+import { toast } from 'sonner';
+
+export function AccountOrders() {
+  const { user } = useAuth();
+  const { addToCart } = useCart();
+  const navigate = useNavigate();
+  const [orders, setOrders] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [expandedOrders, setExpandedOrders] = useState<string[]>([]);
+  const [cancelConfirm, setCancelConfirm] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+
+  useEffect(() => {
+    if (user) {
+      fetchOrders(user.id)
+        .then(setOrders)
+        .catch(console.error)
+        .finally(() => setLoading(false));
+    }
+  }, [user]);
+
+  const toggleOrder = (id: string) => {
+    setExpandedOrders(prev =>
+      prev.includes(id) ? prev.filter(oid => oid !== id) : [...prev, id]
+    );
+  };
+
+  const handleCancelOrder = async (orderId: string) => {
+    setCancelling(true);
+    try {
+      await updateOrderStatus(orderId, 'cancelled');
+      setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: 'cancelled' } : o));
+      toast.success('Order cancelled successfully.');
+    } catch {
+      toast.error('Failed to cancel order. Please try again.');
+    } finally {
+      setCancelling(false);
+      setCancelConfirm(null);
+    }
+  };
+
+  const handleRepurchase = (order: any) => {
+    if (!order.order_items?.length) return;
+    let count = 0;
+    order.order_items.forEach((item: any) => {
+      if (item.product) {
+        addToCart({ ...item.product, price: item.unit_price }, item.quantity);
+        count++;
+      }
+    });
+    toast.success(`${count} item${count !== 1 ? 's' : ''} added to cart!`);
+    navigate('/cart');
+  };
+
+  const getStatusConfig = (status: string) => {
+    switch (status.toLowerCase()) {
+      case 'pending': return { color: 'bg-amber-100 text-amber-700', icon: Clock };
+      case 'processing': return { color: 'bg-blue-100 text-blue-700', icon: Package };
+      case 'shipped': return { color: 'bg-indigo-100 text-indigo-700', icon: Truck };
+      case 'delivered': return { color: 'bg-green-100 text-green-700', icon: CheckCircle };
+      case 'cancelled': return { color: 'bg-red-100 text-red-600', icon: X };
+      default: return { color: 'bg-gray-100 text-gray-700', icon: Clock };
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="space-y-4 animate-pulse">
+        <div className="h-8 w-48 bg-gray-100 rounded-lg"></div>
+        {[...Array(3)].map((_, i) => (
+          <div key={i} className="h-40 bg-gray-50 rounded-2xl"></div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-8">
+      {/* Cancel Confirmation Dialog */}
+      {cancelConfirm && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-8 max-w-sm w-full shadow-2xl">
+            <div className="w-12 h-12 bg-red-100 rounded-2xl flex items-center justify-center mb-4">
+              <AlertTriangle className="w-6 h-6 text-red-600" />
+            </div>
+            <h3 className="text-lg font-black text-gray-900 mb-2">Cancel this order?</h3>
+            <p className="text-sm text-gray-500 font-medium mb-6">This action cannot be undone. Your order will be marked as cancelled.</p>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setCancelConfirm(null)}
+                className="flex-1 px-4 py-3 border border-gray-200 text-gray-700 rounded-2xl font-bold hover:bg-gray-50 transition-all"
+              >
+                Keep Order
+              </button>
+              <button
+                onClick={() => handleCancelOrder(cancelConfirm)}
+                disabled={cancelling}
+                className="flex-1 px-4 py-3 bg-red-600 text-white rounded-2xl font-bold hover:bg-red-700 transition-all disabled:opacity-50"
+              >
+                {cancelling ? 'Cancelling...' : 'Yes, Cancel'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div>
+        <h2 className="text-3xl font-black text-gray-900 tracking-tight leading-none mb-2">Order History</h2>
+        <p className="text-sm font-medium text-gray-400">Track and manage your recent purchases</p>
+      </div>
+
+      {orders.length === 0 ? (
+        <div className="text-center py-24 bg-gray-50 rounded-[40px] border-2 border-dashed border-gray-100">
+          <div className="w-20 h-20 bg-white rounded-3xl flex items-center justify-center mx-auto mb-6 shadow-sm">
+            <Package className="w-10 h-10 text-gray-300" />
+          </div>
+          <h3 className="text-xl font-bold text-gray-900 mb-2">No orders found</h3>
+          <p className="text-gray-500 font-medium mb-8">You haven't placed any orders yet.</p>
+          <Link to="/shop" className="px-8 py-4 bg-gray-900 text-white rounded-2xl font-bold hover:bg-primary transition-all">
+            Start Shopping
+          </Link>
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {orders.map((order) => {
+            const isExpanded = expandedOrders.includes(order.id);
+            const statusCfg = getStatusConfig(order.status);
+            const StatusIcon = statusCfg.icon;
+            const isPending = order.status?.toLowerCase() === 'pending';
+
+            return (
+              <div
+                key={order.id}
+                className={`group border transition-all duration-300 overflow-hidden ${isExpanded ? 'bg-white border-primary/20 shadow-2xl shadow-primary/5 rounded-[32px]' : 'bg-white border-gray-100 hover:border-gray-200 rounded-2xl hover:shadow-lg'}`}
+              >
+                {/* Header Strip */}
+                <div
+                  onClick={() => toggleOrder(order.id)}
+                  className="p-6 cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                >
+                  <div className="flex items-center gap-4">
+                    <div className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-colors ${isExpanded ? 'bg-primary text-white' : 'bg-gray-50 text-gray-400 group-hover:bg-gray-100'}`}>
+                      <Package className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-black uppercase tracking-widest text-gray-400 mb-0.5">Order #{order.id.slice(0, 8)}</div>
+                      <div className="font-bold text-gray-900">{format(new Date(order.created_at), 'MMM dd, yyyy')}</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-6">
+                    <div className="hidden lg:flex items-center -space-x-3">
+                      {order.order_items?.slice(0, 3).map((item: any, i: number) => (
+                        <div key={item.id} className="w-10 h-10 rounded-full border-2 border-white bg-gray-50 overflow-hidden shadow-sm" style={{ zIndex: 3 - i }}>
+                          <img src={item.product?.image_url} alt="" className="w-full h-full object-cover" />
+                        </div>
+                      ))}
+                      {order.order_items?.length > 3 && (
+                        <div className="w-10 h-10 rounded-full border-2 border-white bg-gray-100 flex items-center justify-center text-[10px] font-bold text-gray-500 z-0">
+                          +{order.order_items.length - 3}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col items-end">
+                      <div className="font-black text-gray-900">{formatNaira(order.total_amount)}</div>
+                      <div className={`flex items-center px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-tighter mt-1 ${statusCfg.color}`}>
+                        <StatusIcon className="w-3 h-3 mr-1.5" />
+                        {order.status}
+                      </div>
+                    </div>
+
+                    <div className="text-gray-300">
+                      {isExpanded ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Details Section */}
+                {isExpanded && (
+                  <div className="px-6 pb-6">
+                    <div className="h-px bg-gray-50 mb-6" />
+
+                    <div className="grid lg:grid-cols-3 gap-8 mb-8">
+                      <div className="lg:col-span-2 space-y-4">
+                        <h4 className="text-xs font-black uppercase tracking-widest text-gray-400 mb-4">Order Items</h4>
+                        {order.order_items?.map((item: any) => (
+                          <div key={item.id} className="flex items-center gap-4 group/item">
+                            <div className="w-16 h-16 rounded-2xl bg-gray-50 overflow-hidden border border-gray-100 shrink-0">
+                              <img src={item.product?.image_url} alt="" className="w-full h-full object-cover transition-transform group-hover/item:scale-110" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <h5 className="font-bold text-gray-900 truncate">{item.product?.name}</h5>
+                              <div className="text-xs text-gray-500 font-medium">{item.quantity} unit{item.quantity > 1 ? 's' : ''} × {formatNaira(item.unit_price)}</div>
+                            </div>
+                            <div className="text-sm font-black text-gray-900">{formatNaira(item.unit_price * item.quantity)}</div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="bg-gray-50/50 rounded-2xl p-6 border border-gray-100">
+                        <h4 className="text-xs font-black uppercase tracking-widest text-gray-400 mb-4">Payment Summary</h4>
+                        <div className="space-y-3">
+                          <div className="flex justify-between text-sm font-medium text-gray-500">
+                            <span>Order Subtotal</span>
+                            <span>{formatNaira(order.total_amount - (order.shipping_fee || 0))}</span>
+                          </div>
+                          <div className="flex justify-between text-sm font-medium text-gray-500">
+                            <span>Shipping Fee</span>
+                            <span>{formatNaira(order.shipping_fee || 0)}</span>
+                          </div>
+                          {order.points_redeemed > 0 && (
+                            <div className="flex justify-between text-sm font-bold text-amber-600">
+                              <span>Points Redeemed</span>
+                              <span>-{order.points_redeemed}pts</span>
+                            </div>
+                          )}
+                          {order.discount_code && (
+                            <div className="flex justify-between text-sm font-bold text-rose-500">
+                              <span>Voucher ({order.discount_code})</span>
+                              <Zap className="w-3.5 h-3.5 inline ml-1 fill-rose-500" />
+                            </div>
+                          )}
+                          <div className="h-px bg-gray-200 my-2" />
+                          <div className="flex justify-between items-center">
+                            <span className="font-black text-gray-900">Paid Total</span>
+                            <span className="text-xl font-black text-primary">{formatNaira(order.total_amount)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between pt-6 border-t border-gray-50 gap-4">
+                      <Link
+                        to={`/track-order?id=${order.id}`}
+                        className="inline-flex items-center text-xs font-bold text-primary hover:underline"
+                      >
+                        View Public Tracking Page
+                        <ExternalLink className="w-3 h-3 ml-1" />
+                      </Link>
+                      <div className="flex gap-3">
+                        {isPending && (
+                          <button
+                            onClick={() => setCancelConfirm(order.id)}
+                            className="px-5 py-2 border border-red-200 text-red-600 rounded-xl text-xs font-bold hover:bg-red-50 transition-all"
+                          >
+                            Cancel Order
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleRepurchase(order)}
+                          className="px-6 py-2 bg-gray-900 text-white rounded-xl text-xs font-bold hover:bg-primary transition-all flex items-center gap-2"
+                        >
+                          <ShoppingCart className="w-3.5 h-3.5" />
+                          Repurchase Items
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
