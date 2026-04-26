@@ -21,7 +21,7 @@ Before you begin, ensure you have the following installed:
 ### 1. Clone the Repository
 ```bash
 git clone <your-repo-url>
-cd e-commerce-websitecan you help me to do all for me without leaking my envionment key at all please and this is my github repo
+cd e-commerce-website
 ```
 
 ### 2. Configure Environment Variables
