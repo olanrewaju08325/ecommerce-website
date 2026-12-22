@@ -206,15 +206,16 @@ export function Shop() {
       </div>
 
       {/* Product Grid */}
-      <div className="flex-1">
+      <div className="flex-1 min-w-0">
         <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
-          <p className="text-gray-600 dark:text-gray-400">
+          <p className="text-gray-600 dark:text-gray-300 text-sm">
             Showing <span className="font-semibold text-gray-900 dark:text-white">{products.length}</span> of <span className="font-bold">{totalCount}</span> results
           </p>
           <select 
             value={sortOrder}
+            aria-label="Sort products"
             onChange={(e) => updateFilters({ sort: e.target.value })}
-            className="border-none bg-gray-50 dark:bg-gray-900 rounded-xl px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 focus:ring-2 focus:ring-primary/20 cursor-pointer outline-none"
+            className="border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 rounded-xl px-4 py-2 text-sm font-medium text-gray-800 dark:text-gray-200 focus:ring-2 focus:ring-primary/20 cursor-pointer outline-none"
           >
             <option>Featured</option>
             <option>Price: Low to High</option>
@@ -224,7 +225,7 @@ export function Shop() {
         </div>
 
         {loading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
             <ProductSkeleton />
             <ProductSkeleton />
             <ProductSkeleton />
@@ -239,7 +240,7 @@ export function Shop() {
               initial="hidden"
               whileInView="show"
               viewport={{ once: true }}
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-8"
             >
               {products.map((product) => (
                 <ProductCard key={product.id} product={product} />

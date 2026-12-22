@@ -909,4 +909,52 @@ EXCEPTION WHEN duplicate_object THEN
   NULL;
 END $$;
 
+-- =====================================================================
+-- 15. ENHANCED PUBLIC ORDER TRACKING (FULL UUID OR SHORT #CODE)
+-- =====================================================================
+-- Lets customers track orders using either the full UUID or the short
+-- 8-character code shown on receipts and WhatsApp (#XXXXXXXX / ORD-XXXXXXXX).
+-- Never exposes private PII (name, phone, address, or payment receipt).
+
+DROP FUNCTION IF EXISTS public.track_order_by_ref(text);
+CREATE OR REPLACE FUNCTION public.track_order_by_ref(p_ref text)
+RETURNS TABLE (
+  id                uuid,
+  status            text,
+  payment_status    text,
+  shipping_location text,
+  created_at        timestamptz
+) AS $$
+DECLARE
+  v_clean text;
+BEGIN
+  v_clean := LOWER(TRIM(COALESCE(p_ref, '')));
+  -- Strip common prefixes (# or ORD-) and whitespace
+  v_clean := REGEXP_REPLACE(v_clean, '^(ord[-\s]?|#|\s)+', '', 'i');
+  v_clean := TRIM(v_clean);
+
+  -- Require a full UUID or at least 8 hex characters (prevents enumeration)
+  IF v_clean ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+    RETURN QUERY
+    SELECT o.id, o.status, o.payment_status, o.shipping_location, o.created_at
+    FROM public.orders o
+    WHERE o.id = v_clean::uuid
+    LIMIT 1;
+    RETURN;
+  ELSIF v_clean ~ '^[0-9a-f]{8,}$' THEN
+    RETURN QUERY
+    SELECT o.id, o.status, o.payment_status, o.shipping_location, o.created_at
+    FROM public.orders o
+    WHERE LOWER(o.id::text) LIKE v_clean || '%'
+    ORDER BY o.created_at DESC
+    LIMIT 1;
+    RETURN;
+  END IF;
+
+  RETURN;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+GRANT EXECUTE ON FUNCTION public.track_order_by_ref(text) TO anon, authenticated;
+
 NOTIFY pgrst, 'reload schema';

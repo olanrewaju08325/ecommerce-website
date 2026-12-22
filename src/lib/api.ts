@@ -237,19 +237,43 @@ export async function updateOrderStatus(id: string, status: string) {
 }
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SHORT_REF_REGEX = /^[0-9a-f]{8,}$/i;
 
-// Public non-PII tracking via SECURITY DEFINER RPC
-export async function trackOrder(orderId: string) {
-  const trimmed = orderId.trim();
-  if (!UUID_REGEX.test(trimmed)) return null;
+export function normalizeOrderRef(raw: string): string {
+  return (raw || '')
+    .trim()
+    .replace(/^(ord[-\s]?|#|\s)+/i, '')
+    .trim();
+}
 
-  const { data, error } = await supabase.rpc('track_order_public', {
-    p_order_id: trimmed,
+// Public non-PII tracking via SECURITY DEFINER RPC (supports full UUID or 8+ char #code)
+export async function trackOrder(orderRef: string) {
+  const cleaned = normalizeOrderRef(orderRef);
+  if (!UUID_REGEX.test(cleaned) && !SHORT_REF_REGEX.test(cleaned)) {
+    return null;
+  }
+
+  // Try enhanced RPC first (supports both short codes and full UUIDs)
+  const { data: refData, error: refError } = await supabase.rpc('track_order_by_ref', {
+    p_ref: cleaned,
   });
 
-  if (error) return null;
-  if (Array.isArray(data)) return data[0] ?? null;
-  return data ?? null;
+  if (!refError) {
+    if (Array.isArray(refData)) return refData[0] ?? null;
+    return refData ?? null;
+  }
+
+  // Graceful fallback to original UUID-only RPC if Section 15 SQL hasn't been run yet
+  if (UUID_REGEX.test(cleaned)) {
+    const { data, error } = await supabase.rpc('track_order_public', {
+      p_order_id: cleaned,
+    });
+    if (error) return null;
+    if (Array.isArray(data)) return data[0] ?? null;
+    return data ?? null;
+  }
+
+  return null;
 }
 
 // Discount validation & Admin
@@ -769,6 +793,7 @@ export function buildWhatsAppOrderUrl(
     ``,
     order.paymentMethod ? `*Payment Method:* ${order.paymentMethod}` : null,
     order.paymentReference ? `*Transfer Ref / Sender:* ${order.paymentReference}` : null,
+    typeof window !== 'undefined' ? `*Track Order:* ${window.location.origin}/track-order?id=${order.id}` : null,
     ``,
     `Please confirm receipt of my order and share delivery update. Thank you!`,
   ].filter((line) => line !== null);

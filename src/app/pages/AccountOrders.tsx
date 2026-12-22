@@ -190,82 +190,114 @@ export function AccountOrders() {
                 {/* Header Strip */}
                 <div
                   onClick={() => toggleOrder(order.id)}
-                  className="p-6 cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  className="p-4 sm:p-6 cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4"
                 >
-                  <div className="flex items-center gap-4">
-                    <div className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-colors ${isExpanded ? 'bg-primary text-primary-foreground' : 'bg-gray-100 text-gray-600 group-hover:bg-gray-200'}`}>
-                      <Package className="w-6 h-6" />
+                  <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                    <div className={`w-11 h-11 sm:w-12 sm:h-12 shrink-0 rounded-2xl flex items-center justify-center transition-colors ${isExpanded ? 'bg-primary text-primary-foreground' : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 group-hover:bg-gray-200 dark:group-hover:bg-gray-700'}`}>
+                      <Package className="w-5 h-5 sm:w-6 sm:h-6" aria-hidden="true" />
                     </div>
-                    <div>
-                      <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-gray-600 mb-0.5">
-                        <span>Order #{order.id.slice(0, 8).toUpperCase()}</span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-gray-600 dark:text-gray-400 mb-0.5">
+                        <span className="truncate">Order #{String(order.id || '').slice(0, 8).toUpperCase()}</span>
                         <button
                           type="button"
-                          aria-label={`Copy order number ${order.id.slice(0, 8).toUpperCase()}`}
+                          aria-label={`Copy order number ${String(order.id || '').slice(0, 8).toUpperCase()}`}
                           onClick={(e) => {
                             e.stopPropagation();
                             navigator.clipboard?.writeText(order.id).then(() => toast.success('Full order ID copied!'));
                           }}
-                          className="p-1 rounded hover:bg-gray-100 text-gray-600 hover:text-primary"
+                          className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300 hover:text-primary shrink-0"
                         >
                           <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                       </div>
-                      <div className="font-bold text-gray-900">{format(new Date(order.created_at), 'MMM dd, yyyy')}</div>
+                      <div className="font-bold text-gray-900 dark:text-white text-sm sm:text-base">
+                        {order.created_at && !Number.isNaN(new Date(order.created_at).getTime())
+                          ? format(new Date(order.created_at), 'MMM dd, yyyy')
+                          : 'Recent Order'}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-6">
+                  <div className="flex items-center justify-between sm:justify-end gap-4 sm:gap-6 w-full sm:w-auto">
                     <div className="hidden lg:flex items-center -space-x-3">
                       {order.order_items?.slice(0, 3).map((item: any, i: number) => (
-                        <div key={item.id} className="w-10 h-10 rounded-full border-2 border-white bg-gray-50 overflow-hidden shadow-sm" style={{ zIndex: 3 - i }}>
+                        <div key={item.id} className="w-10 h-10 rounded-full border-2 border-white dark:border-gray-900 bg-gray-50 overflow-hidden shadow-sm" style={{ zIndex: 3 - i }}>
                           <img src={item.product?.image_url} alt="" className="w-full h-full object-cover" />
                         </div>
                       ))}
                       {order.order_items?.length > 3 && (
-                        <div className="w-10 h-10 rounded-full border-2 border-white bg-gray-100 flex items-center justify-center text-[10px] font-bold text-gray-500 z-0">
+                        <div className="w-10 h-10 rounded-full border-2 border-white dark:border-gray-900 bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-[10px] font-bold text-gray-700 dark:text-gray-200 z-0">
                           +{order.order_items.length - 3}
                         </div>
                       )}
                     </div>
 
-                    <div className="flex flex-col items-end">
-                      <div className="font-black text-gray-900">{formatNaira(order.total_amount)}</div>
-                      <div className={`flex items-center px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-tighter mt-1 ${statusCfg.color}`}>
-                        <StatusIcon className="w-3 h-3 mr-1.5" />
+                    <div className="flex sm:flex-col items-center sm:items-end gap-2 sm:gap-0">
+                      <div className="font-black text-gray-900 dark:text-white text-sm sm:text-base">{formatNaira(order.total_amount)}</div>
+                      <div className={`flex items-center px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-tight sm:mt-1 ${statusCfg.color}`}>
+                        <StatusIcon className="w-3 h-3 mr-1" aria-hidden="true" />
                         {order.status}
                       </div>
                     </div>
 
-                    <div className="text-gray-300">
-                      {isExpanded ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+                    <div className="text-gray-500 dark:text-gray-400 shrink-0">
+                      {isExpanded ? <ChevronUp className="w-5 h-5" aria-hidden="true" /> : <ChevronDown className="w-5 h-5" aria-hidden="true" />}
                     </div>
                   </div>
                 </div>
 
                 {/* Details Section */}
                 {isExpanded && (
-                  <div className="px-6 pb-6">
-                    <div className="h-px bg-gray-50 mb-6" />
+                  <div className="px-4 sm:px-6 pb-5 sm:pb-6">
+                    <div className="h-px bg-gray-100 dark:bg-gray-800 mb-5" />
 
                     <div className="grid lg:grid-cols-3 gap-8 mb-8">
-                      <div className="lg:col-span-2 space-y-4">
-                        <h4 className="text-xs font-black uppercase tracking-widest text-gray-600 mb-4">Order Items</h4>
+                      <div className="lg:col-span-2 space-y-4 min-w-0">
+                        <h4 className="text-xs font-black uppercase tracking-widest text-gray-600 dark:text-gray-400 mb-3">Order Items</h4>
                         {order.order_items?.map((item: any) => (
-                          <div key={item.id} className="flex items-center gap-4 group/item">
-                            <div className="w-16 h-16 rounded-2xl bg-gray-50 overflow-hidden border border-gray-100 shrink-0">
+                          <div key={item.id} className="flex items-center gap-3 sm:gap-4 group/item min-w-0">
+                            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gray-50 dark:bg-gray-800 overflow-hidden border border-gray-200 dark:border-gray-700 shrink-0">
                               <img src={item.product?.image_url} alt="" className="w-full h-full object-cover transition-transform group-hover/item:scale-110" />
                             </div>
                             <div className="flex-1 min-w-0">
-                              <h5 className="font-bold text-gray-900 truncate">{item.product?.name}</h5>
-                              <div className="text-xs text-gray-600 font-medium">{item.quantity} unit{item.quantity > 1 ? 's' : ''} × {formatNaira(item.unit_price)}</div>
+                              <h5 className="font-bold text-gray-900 dark:text-white text-sm sm:text-base truncate">{item.product?.name}</h5>
+                              <div className="text-xs text-gray-600 dark:text-gray-400 font-medium">{item.quantity} unit{item.quantity > 1 ? 's' : ''} × {formatNaira(item.unit_price)}</div>
                             </div>
-                            <div className="text-sm font-black text-gray-900">{formatNaira(item.unit_price * item.quantity)}</div>
+                            <div className="text-sm font-black text-gray-900 dark:text-white shrink-0">{formatNaira(item.unit_price * item.quantity)}</div>
                           </div>
                         ))}
+
+                        {(order.customer_name || order.customer_phone || order.delivery_address || order.shipping_location) && (
+                          <div className="mt-5 p-4 rounded-2xl bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 space-y-1.5 text-xs sm:text-sm">
+                            <div className="text-[11px] font-black uppercase tracking-wider text-gray-600 dark:text-gray-400 mb-1">
+                              Delivery Details
+                            </div>
+                            {order.customer_name && (
+                              <div className="text-gray-800 dark:text-gray-200 font-semibold break-words">
+                                Recipient: <span className="font-bold text-gray-900 dark:text-white">{order.customer_name}</span>
+                              </div>
+                            )}
+                            {order.customer_phone && (
+                              <div className="text-gray-800 dark:text-gray-200 font-semibold break-words">
+                                Phone: <span className="font-bold text-gray-900 dark:text-white">{order.customer_phone}</span>
+                              </div>
+                            )}
+                            {order.shipping_location && (
+                              <div className="text-gray-800 dark:text-gray-200 font-semibold break-words">
+                                Zone: <span className="font-bold text-gray-900 dark:text-white">{order.shipping_location}</span>
+                              </div>
+                            )}
+                            {order.delivery_address && (
+                              <div className="text-gray-800 dark:text-gray-200 font-semibold break-words">
+                                Address: <span className="font-bold text-gray-900 dark:text-white">{order.delivery_address}</span>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
 
-                      <div className="bg-gray-50/50 rounded-2xl p-6 border border-gray-100">
+                      <div className="bg-gray-50 dark:bg-gray-800/50 rounded-2xl p-5 sm:p-6 border border-gray-200 dark:border-gray-700">
                         <h4 className="text-xs font-black uppercase tracking-widest text-gray-600 mb-4">Payment Summary</h4>
                         <div className="space-y-3">
                           <div className="flex justify-between text-sm font-medium text-gray-500">

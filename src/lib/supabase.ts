@@ -581,7 +581,23 @@ function createInMemorySupabaseClient(): SupabaseClient {
       if (fnName === 'track_order_public') {
         const order = getTable('orders').find((o) => o.id === params.p_order_id);
         return {
-          data: order ? [{ id: order.id, status: order.status, created_at: order.created_at }] : [],
+          data: order
+            ? [{ id: order.id, status: order.status, payment_status: order.payment_status, shipping_location: order.shipping_location, created_at: order.created_at }]
+            : [],
+          error: null,
+        };
+      }
+      if (fnName === 'track_order_by_ref') {
+        const clean = String(params.p_ref || '')
+          .trim()
+          .replace(/^(ord[-\s]?|#|\s)+/i, '')
+          .toLowerCase();
+        if (!/^[0-9a-f-]{8,}$/.test(clean)) return { data: [], error: null };
+        const order = getTable('orders').find((o) => String(o.id || '').toLowerCase() === clean || String(o.id || '').toLowerCase().startsWith(clean));
+        return {
+          data: order
+            ? [{ id: order.id, status: order.status, payment_status: order.payment_status, shipping_location: order.shipping_location, created_at: order.created_at }]
+            : [],
           error: null,
         };
       }

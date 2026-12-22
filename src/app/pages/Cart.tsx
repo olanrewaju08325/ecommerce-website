@@ -85,16 +85,16 @@ export function Cart() {
   };
 
   return (
-    <div className="bg-gray-50 min-h-screen py-12">
+    <div className="bg-gray-50 dark:bg-gray-950 min-h-screen py-8 sm:py-12 overflow-x-clip">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <h1 className="text-3xl font-bold text-gray-900 mb-8">Shopping Cart</h1>
+        <h1 className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white mb-6 sm:mb-8">Shopping Cart</h1>
 
-        <div className="grid lg:grid-cols-12 gap-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
           {/* Cart Items */}
-          <div className="lg:col-span-8 bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-            <div className="divide-y divide-gray-100">
+          <div className="lg:col-span-8 bg-white dark:bg-gray-900 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-800 overflow-hidden min-w-0">
+            <div className="divide-y divide-gray-100 dark:divide-gray-800">
               {cart.map((item) => (
-                <div key={item.id} className="p-6 flex flex-col sm:flex-row gap-6">
+                <div key={item.id} className="p-4 sm:p-6 flex flex-col sm:flex-row gap-4 sm:gap-6 min-w-0">
                   {/* Image */}
                   <div className="w-full sm:w-32 h-32 bg-gray-50 rounded-xl overflow-hidden shrink-0 border border-gray-100">
                     <img
@@ -105,13 +105,13 @@ export function Cart() {
                   </div>
 
                   {/* Details */}
-                  <div className="flex-1 flex flex-col justify-between">
-                    <div className="flex justify-between items-start gap-2">
-                      <div>
+                  <div className="flex-1 min-w-0 flex flex-col justify-between">
+                    <div className="flex justify-between items-start gap-2 min-w-0">
+                      <div className="min-w-0">
                         <span className="text-xs font-medium text-accent uppercase tracking-wider mb-1 block">
                           {item.category}
                         </span>
-                        <Link to={`/product/${item.id}`} className="font-semibold text-gray-900 hover:text-primary transition-colors line-clamp-2 mb-2">
+                        <Link to={`/product/${item.id}`} className="font-semibold text-gray-900 dark:text-white hover:text-primary dark:hover:text-blue-400 transition-colors line-clamp-2 mb-2">
                           {item.name}
                         </Link>
                         <div className="text-lg font-bold text-gray-900">
@@ -161,49 +161,51 @@ export function Cart() {
             </div>
           </div>
 
-          {/* Order Summary */}
-          <div className="lg:col-span-4">
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 sticky top-28">
-              <h2 className="text-lg font-bold text-gray-900 mb-6">Order Summary</h2>
+          {/* Order Summary — sticky ONLY on lg+ so it never overlaps cart items on phones */}
+          <div className="lg:col-span-4 min-w-0">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-800 p-5 sm:p-6 lg:sticky lg:top-28">
+              <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-6">Order Summary</h2>
 
               <div className="space-y-4 mb-6">
-                <div className="flex justify-between text-gray-600">
+                <div className="flex justify-between text-gray-600 dark:text-gray-300">
                   <span>Subtotal</span>
-                  <span className="font-medium text-gray-900">{formatNaira(cartTotal)}</span>
+                  <span className="font-medium text-gray-900 dark:text-white">{formatNaira(cartTotal)}</span>
                 </div>
                 
                 {discountAmount > 0 ? (
-                  <div className="flex justify-between text-green-600">
+                  <div className="flex justify-between text-green-700 dark:text-green-400">
                     <span>Discount</span>
                     <span className="font-medium">-{formatNaira(discountAmount)}</span>
                   </div>
                 ) : null}
 
-                <div className="flex justify-between text-gray-600 pb-4 border-b border-gray-100">
-                  <span>Tax (0%)</span>
-                  <span className="font-medium text-gray-900">{formatNaira(0)}</span>
+                <div className="flex justify-between text-gray-600 dark:text-gray-300 pb-4 border-b border-gray-100 dark:border-gray-800">
+                  <span>Delivery</span>
+                  <span className="font-medium text-gray-900 dark:text-white text-xs sm:text-sm">Calculated at checkout</span>
                 </div>
 
                 <div className="flex justify-between items-center py-2">
-                  <span className="text-gray-900 font-bold text-lg">Total</span>
-                  <span className="text-2xl font-bold text-primary">{formatNaira(discountedTotal)}</span>
+                  <span className="text-gray-900 dark:text-white font-bold text-lg">Total</span>
+                  <span className="text-2xl font-bold text-primary dark:text-blue-400">{formatNaira(discountedTotal)}</span>
                 </div>
               </div>
 
               {/* Discount Section */}
-              <div className="mb-6 border-t border-gray-100 pt-6">
-                <label className="block text-sm font-medium text-gray-700 mb-2">Discount Code</label>
-                <div className="flex space-x-2">
+              <div className="mb-6 border-t border-gray-100 dark:border-gray-800 pt-6">
+                <label htmlFor="cart-discount-input" className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">Discount Code</label>
+                <div className="flex gap-2">
                   <input
+                    id="cart-discount-input"
                     type="text"
                     value={inputCode}
                     onChange={(e) => setInputCode(e.target.value)}
                     placeholder="Enter code"
-                    className="flex-1 px-3 py-2 bg-white text-gray-900 placeholder:text-gray-500 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary"
+                    className="flex-1 min-w-0 px-3 py-2.5 bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder:text-gray-500 dark:placeholder:text-gray-400 border border-gray-300 dark:border-gray-700 rounded-lg text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary"
                   />
                   <button
+                    type="button"
                     onClick={handleApplyDiscount}
-                    className="px-4 py-2 bg-primary text-primary-foreground text-sm font-medium rounded-lg hover:bg-primary/90 transition-colors"
+                    className="px-4 py-2.5 bg-primary text-primary-foreground text-sm font-medium rounded-lg hover:bg-primary/90 transition-colors shrink-0"
                   >
                     Apply
                   </button>

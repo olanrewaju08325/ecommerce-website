@@ -136,44 +136,44 @@ export function Promotions() {
             </div>
 
             {hasValidTarget && (
-              <div className="bg-white/10 backdrop-blur-xl p-6 sm:p-8 rounded-[32px] sm:rounded-[40px] border border-white/20 shadow-2xl" ref={timerRef}>
-                <div className="text-center mb-5">
+              <div className="bg-white/10 backdrop-blur-xl p-4 sm:p-8 rounded-3xl sm:rounded-[40px] border border-white/20 shadow-2xl w-full max-w-md lg:w-auto" ref={timerRef}>
+                <div className="text-center mb-4 sm:mb-5">
                   <div className="flex items-center justify-center space-x-2 text-amber-300 font-bold uppercase tracking-widest text-xs">
                     <Clock className="w-4 h-4" />
                     <span>Offer Ends In</span>
                   </div>
                 </div>
-                <div className="flex items-center space-x-2 sm:space-x-5">
+                <div className="flex items-center justify-center gap-1.5 sm:gap-4 flex-wrap">
                   {timeLeft.days > 0 && (
                     <>
                       <div className="text-center">
-                        <div className="timer-digit w-14 sm:w-20 h-16 sm:h-24 bg-white/10 rounded-2xl sm:rounded-3xl flex items-center justify-center text-2xl sm:text-4xl font-black border border-white/20">
+                        <div className="timer-digit w-12 sm:w-20 h-14 sm:h-24 bg-white/10 rounded-xl sm:rounded-3xl flex items-center justify-center text-xl sm:text-4xl font-black border border-white/20">
                           {String(timeLeft.days).padStart(2, '0')}
                         </div>
-                        <span className="text-[10px] font-bold uppercase mt-2 block opacity-70">Days</span>
+                        <span className="text-[10px] font-bold uppercase mt-1.5 block opacity-80">Days</span>
                       </div>
-                      <div className="text-2xl sm:text-4xl font-black opacity-40 mb-6">:</div>
+                      <div className="text-xl sm:text-4xl font-black opacity-40 mb-5">:</div>
                     </>
                   )}
                   <div className="text-center">
-                    <div className="timer-digit w-14 sm:w-20 h-16 sm:h-24 bg-white/10 rounded-2xl sm:rounded-3xl flex items-center justify-center text-2xl sm:text-4xl font-black border border-white/20">
+                    <div className="timer-digit w-12 sm:w-20 h-14 sm:h-24 bg-white/10 rounded-xl sm:rounded-3xl flex items-center justify-center text-xl sm:text-4xl font-black border border-white/20">
                       {String(timeLeft.hours).padStart(2, '0')}
                     </div>
-                    <span className="text-[10px] font-bold uppercase mt-2 block opacity-70">Hours</span>
+                    <span className="text-[10px] font-bold uppercase mt-1.5 block opacity-80">Hours</span>
                   </div>
-                  <div className="text-2xl sm:text-4xl font-black opacity-40 mb-6">:</div>
+                  <div className="text-xl sm:text-4xl font-black opacity-40 mb-5">:</div>
                   <div className="text-center">
-                    <div className="timer-digit w-14 sm:w-20 h-16 sm:h-24 bg-white/10 rounded-2xl sm:rounded-3xl flex items-center justify-center text-2xl sm:text-4xl font-black border border-white/20">
+                    <div className="timer-digit w-12 sm:w-20 h-14 sm:h-24 bg-white/10 rounded-xl sm:rounded-3xl flex items-center justify-center text-xl sm:text-4xl font-black border border-white/20">
                       {String(timeLeft.minutes).padStart(2, '0')}
                     </div>
-                    <span className="text-[10px] font-bold uppercase mt-2 block opacity-70">Mins</span>
+                    <span className="text-[10px] font-bold uppercase mt-1.5 block opacity-80">Mins</span>
                   </div>
-                  <div className="text-2xl sm:text-4xl font-black opacity-40 mb-6">:</div>
+                  <div className="text-xl sm:text-4xl font-black opacity-40 mb-5">:</div>
                   <div className="text-center">
-                    <div className="timer-digit w-14 sm:w-20 h-16 sm:h-24 bg-white/10 rounded-2xl sm:rounded-3xl flex items-center justify-center text-2xl sm:text-4xl font-black border border-white/20">
+                    <div className="timer-digit w-12 sm:w-20 h-14 sm:h-24 bg-white/10 rounded-xl sm:rounded-3xl flex items-center justify-center text-xl sm:text-4xl font-black border border-white/20">
                       {String(timeLeft.seconds).padStart(2, '0')}
                     </div>
-                    <span className="text-[10px] font-bold uppercase mt-2 block opacity-70">Secs</span>
+                    <span className="text-[10px] font-bold uppercase mt-1.5 block opacity-80">Secs</span>
                   </div>
                 </div>
               </div>

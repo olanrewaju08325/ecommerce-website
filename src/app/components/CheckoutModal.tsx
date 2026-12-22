@@ -141,6 +141,7 @@ export function CheckoutModal({
       return false;
     }
     if (!validateNigerianPhone(phone.trim())) {
+      toast.error('Please enter a valid Nigerian phone number (e.g. 08012345678 or +2348012345678).');
       return false;
     }
     return true;
@@ -456,6 +457,12 @@ export function CheckoutModal({
                             Berger — {formatNaira(shippingFee)}
                           </div>
                         )}
+                        {selectedZone && (
+                          <p className="mt-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                            Delivery fee: {formatNaira(selectedZone.fee)}
+                            {selectedZone.estimated_days ? ` • Est. ${selectedZone.estimated_days}` : ''}
+                          </p>
+                        )}
                       </div>
 
                       <div>
@@ -699,8 +706,11 @@ export function CheckoutModal({
                       <span className="block text-3xl sm:text-4xl font-black text-white dark:text-gray-900 tracking-tight">
                         {formatNaira(finalTotal)}
                       </span>
-                      <div className="pt-2 border-t border-white/10 dark:border-gray-200 text-xs text-white/75 dark:text-gray-600 space-y-1">
-                        <div>Location: <strong className="text-white dark:text-gray-900">{shippingLocation}</strong></div>
+                      <div className="pt-2 border-t border-white/10 dark:border-gray-200 text-xs text-white/80 dark:text-gray-700 space-y-1 break-words">
+                        <div>Recipient: <strong className="text-white dark:text-gray-900">{name}</strong></div>
+                        <div>Phone: <strong className="text-white dark:text-gray-900">{phone}</strong></div>
+                        <div>Location: <strong className="text-white dark:text-gray-900">{shippingLocation}{selectedZone?.estimated_days ? ` (${selectedZone.estimated_days})` : ''}</strong></div>
+                        <div>Address: <strong className="text-white dark:text-gray-900">{address}</strong></div>
                         <div>Payment: <strong className="text-white dark:text-gray-900">{paymentMethodName}</strong></div>
                         {paymentReference && (
                           <div>Ref: <strong className="text-white dark:text-gray-900">{paymentReference}</strong></div>
