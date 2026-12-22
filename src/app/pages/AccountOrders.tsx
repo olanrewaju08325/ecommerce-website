@@ -1,22 +1,26 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
-import { fetchOrders, updateOrderStatus } from '../../lib/api';
+import { fetchOrders, updateOrderStatus, buildWhatsAppOrderUrl, getSignedReceiptUrl } from '../../lib/api';
 import { formatNaira } from '../../lib/utils';
-import { Package, ChevronDown, ChevronUp, Clock, Truck, CheckCircle, ExternalLink, Zap, X, ShoppingCart, AlertTriangle } from 'lucide-react';
+import { Package, ChevronDown, ChevronUp, Clock, Truck, CheckCircle, ExternalLink, Zap, X, ShoppingCart, AlertTriangle, MessageCircle, Image as ImageIcon, Copy } from 'lucide-react';
 import { format } from 'date-fns';
 import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
+import { useSiteSettings } from '../context/SiteSettingsContext';
 
 export function AccountOrders() {
   const { user } = useAuth();
   const { addToCart } = useCart();
+  const settings = useSiteSettings();
   const navigate = useNavigate();
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedOrders, setExpandedOrders] = useState<string[]>([]);
   const [cancelConfirm, setCancelConfirm] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(null);
+  const [loadingReceiptId, setLoadingReceiptId] = useState<string | null>(null);
 
   useEffect(() => {
     if (user) {
@@ -82,8 +86,49 @@ export function AccountOrders() {
     );
   }
 
+  const openReceipt = async (orderId: string, path: string) => {
+    setLoadingReceiptId(orderId);
+    try {
+      const url = await getSignedReceiptUrl(path);
+      setReceiptPreviewUrl(url);
+    } catch {
+      toast.error('Could not load receipt image.');
+    } finally {
+      setLoadingReceiptId(null);
+    }
+  };
+
   return (
     <div className="space-y-8">
+      {/* Receipt Preview Modal */}
+      {receiptPreviewUrl && (
+        <div
+          className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4"
+          onClick={() => setReceiptPreviewUrl(null)}
+        >
+          <div
+            className="bg-white rounded-3xl p-4 max-w-lg w-full shadow-2xl space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black text-gray-900">Uploaded Payment Receipt</h3>
+              <button
+                type="button"
+                aria-label="Close receipt preview"
+                onClick={() => setReceiptPreviewUrl(null)}
+                className="p-2 rounded-xl hover:bg-gray-100 text-gray-700"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+            <img
+              src={receiptPreviewUrl}
+              alt="Payment receipt"
+              className="w-full max-h-[70vh] object-contain rounded-2xl bg-gray-100 border border-gray-200"
+            />
+          </div>
+        </div>
+      )}
       {/* Cancel Confirmation Dialog */}
       {cancelConfirm && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
@@ -151,7 +196,20 @@ export function AccountOrders() {
                       <Package className="w-6 h-6" />
                     </div>
                     <div>
-                      <div className="text-[10px] font-black uppercase tracking-widest text-gray-400 mb-0.5">Order #{order.id.slice(0, 8)}</div>
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-gray-600 mb-0.5">
+                        <span>Order #{order.id.slice(0, 8).toUpperCase()}</span>
+                        <button
+                          type="button"
+                          aria-label={`Copy order number ${order.id.slice(0, 8).toUpperCase()}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            navigator.clipboard?.writeText(order.id).then(() => toast.success('Full order ID copied!'));
+                          }}
+                          className="p-1 rounded hover:bg-gray-100 text-gray-600 hover:text-primary"
+                        >
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
                       <div className="font-bold text-gray-900">{format(new Date(order.created_at), 'MMM dd, yyyy')}</div>
                     </div>
                   </div>
@@ -214,9 +272,37 @@ export function AccountOrders() {
                             <span>{formatNaira(order.total_amount - (order.shipping_fee || 0))}</span>
                           </div>
                           <div className="flex justify-between text-sm font-medium text-gray-500">
-                            <span>Shipping Fee</span>
+                            <span>Shipping{order.shipping_location ? ` (${order.shipping_location})` : ''}</span>
                             <span>{formatNaira(order.shipping_fee || 0)}</span>
                           </div>
+                          {order.payment_method && (
+                            <div className="flex justify-between text-xs font-semibold text-gray-500">
+                              <span>Payment</span>
+                              <span className="text-gray-800">{order.payment_method}</span>
+                            </div>
+                          )}
+                          {order.payment_status && (
+                            <div className="flex justify-between text-xs font-semibold text-gray-600">
+                              <span>Payment Status</span>
+                              <span className={order.payment_status === 'confirmed' ? 'text-green-700 font-bold' : 'text-amber-800 font-bold'}>
+                                {order.payment_status === 'confirmed' ? 'Confirmed' : 'Pending Verification'}
+                              </span>
+                            </div>
+                          )}
+                          {order.payment_receipt_url && (
+                            <div className="flex items-center justify-between text-xs font-semibold text-gray-600 pt-1">
+                              <span>Transfer Receipt</span>
+                              <button
+                                type="button"
+                                disabled={loadingReceiptId === order.id}
+                                onClick={() => openReceipt(order.id, order.payment_receipt_url)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 bg-primary text-primary-foreground rounded-lg font-bold hover:bg-primary/90 disabled:opacity-50"
+                              >
+                                <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                                {loadingReceiptId === order.id ? 'Loading...' : 'View Receipt'}
+                              </button>
+                            </div>
+                          )}
                           {order.points_redeemed > 0 && (
                             <div className="flex justify-between text-sm font-bold text-amber-600">
                               <span>Points Redeemed</span>
@@ -231,7 +317,7 @@ export function AccountOrders() {
                           )}
                           <div className="h-px bg-gray-200 my-2" />
                           <div className="flex justify-between items-center">
-                            <span className="font-black text-gray-900">Paid Total</span>
+                            <span className="font-black text-gray-900">Order Total</span>
                             <span className="text-xl font-black text-primary">{formatNaira(order.total_amount)}</span>
                           </div>
                         </div>
@@ -246,7 +332,36 @@ export function AccountOrders() {
                         View Public Tracking Page
                         <ExternalLink className="w-3 h-3 ml-1" />
                       </Link>
-                      <div className="flex gap-3">
+                      <div className="flex flex-wrap gap-3">
+                        {isPending && (
+                          <a
+                            href={buildWhatsAppOrderUrl(
+                              settings.whatsapp_number,
+                              {
+                                id: order.id,
+                                customerName: order.customer_name,
+                                customerPhone: order.customer_phone,
+                                shippingLocation: order.shipping_location,
+                                deliveryAddress: order.delivery_address,
+                                paymentMethod: order.payment_method,
+                                paymentReference: order.payment_reference,
+                                shippingFee: order.shipping_fee,
+                                totalAmount: order.total_amount,
+                              },
+                              (order.order_items || []).map((it: any) => ({
+                                name: it.product?.name || 'Item',
+                                quantity: it.quantity,
+                                unitPrice: it.unit_price,
+                              }))
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-5 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold hover:bg-emerald-700 transition-all flex items-center gap-1.5"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            Confirm on WhatsApp
+                          </a>
+                        )}
                         {isPending && (
                           <button
                             onClick={() => setCancelConfirm(order.id)}
@@ -257,9 +372,9 @@ export function AccountOrders() {
                         )}
                         <button
                           onClick={() => handleRepurchase(order)}
-                          className="px-6 py-2 bg-gray-900 text-white rounded-xl text-xs font-bold hover:bg-primary transition-all flex items-center gap-2"
+                          className="px-6 py-2 bg-primary text-primary-foreground rounded-xl text-xs font-bold hover:bg-primary/90 transition-all flex items-center gap-2 shadow-sm"
                         >
-                          <ShoppingCart className="w-3.5 h-3.5" />
+                          <ShoppingCart className="w-3.5 h-3.5" aria-hidden="true" />
                           Repurchase Items
                         </button>
                       </div>

@@ -106,7 +106,7 @@ export function Cart() {
 
                   {/* Details */}
                   <div className="flex-1 flex flex-col justify-between">
-                    <div className="flexjustify-between items-start">
+                    <div className="flex justify-between items-start gap-2">
                       <div>
                         <span className="text-xs font-medium text-accent uppercase tracking-wider mb-1 block">
                           {item.category}
@@ -263,7 +263,7 @@ export function Cart() {
               <div key={product.id} className="bg-white rounded-2xl border border-gray-100 p-4 min-w-[160px] max-w-[160px] snap-start shrink-0 hover:border-primary/20 hover:shadow-lg transition-all group">
                 <Link to={`/product/${product.id}`}>
                   <div className="w-full h-28 rounded-xl bg-gray-50 overflow-hidden mb-3">
-                    <img src={product.image_url} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                    <img src={product.image_url} alt={product.name} loading="lazy" decoding="async" className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
                   </div>
                   <h4 className="text-xs font-bold text-gray-900 line-clamp-2 mb-2 leading-tight">{product.name}</h4>
                   <div className="flex items-center gap-1 mb-3">

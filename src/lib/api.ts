@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { Product } from '../app/data/products';
+import { validateImageUpload, sanitizeStorageFileName, sanitizeWhatsAppNumber } from './security';
 
 export interface FetchProductsOptions {
   category?: string | null;
@@ -78,8 +79,11 @@ export async function updateCategory(id: string, categoryData: any) {
 }
 
 export async function deleteCategory(id: string) {
-  const { error } = await supabase.from('categories').delete().eq('id', id);
+  const { data, error } = await supabase.from('categories').delete().eq('id', id).select('id');
   if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error('Could not delete category. Check that your admin email matches in Supabase.');
+  }
 }
 
 // Legacy fetch for simple dropdowns/filters
@@ -104,79 +108,53 @@ export async function updateProduct(id: string, productData: any) {
 }
 
 export async function deleteProduct(id: string) {
-  const { error } = await supabase.from('products').delete().eq('id', id);
+  const { data, error } = await supabase.from('products').delete().eq('id', id).select('id');
   if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error('Product was not deleted. Verify your admin email is authorized in Supabase RLS rules.');
+  }
 }
 
-// Order Management with Stock & Loyalty Transaction
+// Atomic Order Creation via Supabase RPC (server-side stock, pricing, shipping zone, discount & loyalty validation)
 export async function createOrder(orderData: any, items: any[]) {
-  // 1. Create the Order
-  const { data: order, error: orderError } = await supabase.from('orders').insert([orderData]).select().single();
-  if (orderError) throw orderError;
-
-  // 2. Prepare Order Items
-  const orderItems = items.map((item) => ({
-    order_id: order.id,
-    product_id: item.id,
-    quantity: item.quantity,
-    unit_price: item.price,
+  const rpcItems = items.map((item) => ({
+    id: item.id,
+    quantity: Number(item.quantity),
   }));
 
-  // 3. Insert and handle Stock Decrement
-  const { error: itemsError } = await supabase.from('order_items').insert(orderItems);
-  if (itemsError) throw itemsError;
+  const { data, error } = await supabase.rpc('create_order_secure', {
+    p_customer_id: orderData.customer_id,
+    p_items: rpcItems,
+    p_discount_code: orderData.discount_code || null,
+    p_points_redeemed: Number(orderData.points_redeemed || 0),
+    p_shipping_fee: Number(orderData.shipping_fee ?? 0),
+    p_customer_name: orderData.customer_name || null,
+    p_customer_phone: orderData.customer_phone || null,
+    p_delivery_address: orderData.delivery_address || null,
+    p_shipping_zone_id: orderData.shipping_zone_id || null,
+    p_shipping_location: orderData.shipping_location || null,
+    p_payment_method: orderData.payment_method || null,
+    p_payment_reference: orderData.payment_reference || null,
+    p_payment_receipt_url: orderData.payment_receipt_url || null,
+  });
 
-  // 4. Update Stock Levels
-  for (const item of items) {
-    const { data: p } = await supabase.from('products').select('stock_quantity').eq('id', item.id).single();
-    if (p) {
-      await supabase.from('products').update({ 
-        stock_quantity: Math.max(0, p.stock_quantity - item.quantity) 
-      }).eq('id', item.id);
-    }
-  }
+  if (error) throw error;
 
-  // 5. Update Discount Usage
-  if (orderData.discount_code) {
-    const { data: dc } = await supabase.from('discount_codes').select('uses_count').eq('code', orderData.discount_code).single();
-    if (dc) {
-      await supabase.from('discount_codes').update({ uses_count: dc.uses_count + 1 }).eq('code', orderData.discount_code);
-    }
-  }
+  const result = (Array.isArray(data) ? data[0] : data) as {
+    order_id: string;
+    total_amount: number;
+    shipping_fee?: number;
+    shipping_location?: string;
+    earned_points: number;
+  };
 
-  // 6. Log Loyalty Transactions & Update Points
-  const pointsEarned = Math.floor(orderData.total_amount / 100);
-  const pointsRedeemed = orderData.points_redeemed || 0;
-  
-  if (pointsEarned > 0) {
-    await supabase.from('loyalty_transactions').insert([{
-      user_id: orderData.customer_id,
-      order_id: order.id,
-      type: 'earned',
-      points: pointsEarned,
-      description: `Earned from Order #${order.id.slice(0, 8)}`
-    }]);
-  }
-
-  if (pointsRedeemed > 0) {
-    await supabase.from('loyalty_transactions').insert([{
-      user_id: orderData.customer_id,
-      order_id: order.id,
-      type: 'redeemed',
-      points: -pointsRedeemed,
-      description: `Redeemed on Order #${order.id.slice(0, 8)}`
-    }]);
-  }
-
-  // Net update to profile
-  const { data: profile } = await supabase.from('profiles').select('loyalty_points').eq('id', orderData.customer_id).single();
-  if (profile) {
-    await supabase.from('profiles').update({ 
-      loyalty_points: (profile.loyalty_points || 0) + pointsEarned - pointsRedeemed 
-    }).eq('id', orderData.customer_id);
-  }
-
-  return order;
+  return {
+    id: result.order_id,
+    total_amount: result.total_amount,
+    shipping_fee: result.shipping_fee,
+    shipping_location: result.shipping_location,
+    earned_points: result.earned_points,
+  };
 }
 
 export async function fetchLoyaltyTransactions(userId: string) {
@@ -184,20 +162,46 @@ export async function fetchLoyaltyTransactions(userId: string) {
     .from('loyalty_transactions')
     .select('*')
     .eq('user_id', userId)
-    .order('created_at', { ascending: false });
+    .order('earned_at', { ascending: false });
   if (error) throw error;
   return data;
 }
 
 export async function uploadAvatar(file: File, userId: string) {
-  const fileName = `${userId}/avatar.jpg`;
-  const { data, error } = await supabase.storage.from('avatars').upload(fileName, file, { upsert: true });
+  const check = validateImageUpload(file);
+  if (!check.ok) throw new Error(check.error);
+  const fileName = `${userId}/${sanitizeStorageFileName('avatar', check.ext)}`;
+  const { data, error } = await supabase.storage.from('avatars').upload(fileName, file, { upsert: true, contentType: file.type });
   if (error) throw error;
   const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(data.path);
-  
-  // Update profile record
+
   await supabase.from('profiles').update({ avatar_url: urlData.publicUrl }).eq('id', userId);
   return urlData.publicUrl;
+}
+
+export async function uploadPaymentReceipt(file: File, userId: string): Promise<string> {
+  const check = validateImageUpload(file, { receiptOnly: true, maxBytes: 5 * 1024 * 1024 });
+  if (!check.ok) throw new Error(check.error);
+  const path = `${userId}/${sanitizeStorageFileName('receipt', check.ext)}`;
+  const { data, error } = await supabase.storage
+    .from('payment-receipts')
+    .upload(path, file, { upsert: false, contentType: file.type });
+  if (error) throw error;
+  return data.path;
+}
+
+export async function getSignedReceiptUrl(path: string): Promise<string> {
+  if (!path) throw new Error('No receipt attached.');
+  if (path.startsWith('http://') || path.startsWith('https://')) {
+    return path;
+  }
+  const { data, error } = await supabase.storage
+    .from('payment-receipts')
+    .createSignedUrl(path, 3600);
+  if (error || !data?.signedUrl) {
+    throw error || new Error('Could not load receipt image.');
+  }
+  return data.signedUrl;
 }
 
 export async function fetchOrders(customerId: string) {
@@ -223,11 +227,20 @@ export async function updateOrderStatus(id: string, status: string) {
   if (error) throw error;
 }
 
-// Tracking
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Public non-PII tracking via SECURITY DEFINER RPC
 export async function trackOrder(orderId: string) {
-  const { data, error } = await supabase.from('orders').select('status, created_at').eq('id', orderId).single();
+  const trimmed = orderId.trim();
+  if (!UUID_REGEX.test(trimmed)) return null;
+
+  const { data, error } = await supabase.rpc('track_order_public', {
+    p_order_id: trimmed,
+  });
+
   if (error) return null;
-  return data;
+  if (Array.isArray(data)) return data[0] ?? null;
+  return data ?? null;
 }
 
 // Discount validation & Admin
@@ -255,8 +268,11 @@ export async function toggleDiscountCode(id: string, active: boolean) {
 }
 
 export async function deleteDiscountCode(id: string) {
-  const { error } = await supabase.from('discount_codes').delete().eq('id', id);
+  const { data, error } = await supabase.from('discount_codes').delete().eq('id', id).select('id');
   if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error('Could not delete discount code. Check admin permissions.');
+  }
 }
 
 // User Profile
@@ -337,15 +353,26 @@ export async function fetchRevenueData() {
 }
 
 // Images
-export async function uploadProductImage(file: File, path: string) {
-  const { data, error } = await supabase.storage.from('product-images').upload(path, file);
+export async function uploadProductImage(file: File, path?: string) {
+  const check = validateImageUpload(file);
+  if (!check.ok) throw new Error(check.error);
+  const safePath = path && /^[a-zA-Z0-9._-]+$/.test(path) ? path : sanitizeStorageFileName('product', check.ext);
+  const { data, error } = await supabase.storage
+    .from('product-images')
+    .upload(safePath, file, { contentType: file.type });
   if (error) throw error;
   const { data: urlData } = supabase.storage.from('product-images').getPublicUrl(data.path);
   return urlData.publicUrl;
 }
 
-export async function uploadSiteAsset(file: File, path: string) {
-  const { data, error } = await supabase.storage.from('site-assets').upload(path, file, { upsert: true });
+export async function uploadSiteAsset(file: File, prefixOrPath: string) {
+  const check = validateImageUpload(file);
+  if (!check.ok) throw new Error(check.error);
+  const stem = prefixOrPath.split('.')[0] || 'asset';
+  const safePath = sanitizeStorageFileName(stem, check.ext);
+  const { data, error } = await supabase.storage
+    .from('site-assets')
+    .upload(safePath, file, { upsert: true, contentType: file.type });
   if (error) throw error;
   const { data: urlData } = supabase.storage.from('site-assets').getPublicUrl(data.path);
   return urlData.publicUrl;
@@ -429,4 +456,156 @@ export async function createManualOrder(orderData: any, items: any[]) {
   if (itemsError) throw itemsError;
 
   return order;
+}
+
+// ============================================================
+// Shipping Zones (Begoro default + editable other locations)
+// ============================================================
+export interface ShippingZone {
+  id: string;
+  name: string;
+  fee: number;
+  estimated_days?: string | null;
+  is_default?: boolean;
+  active: boolean;
+  sort_order?: number;
+}
+
+export async function fetchShippingZones(activeOnly = false): Promise<ShippingZone[]> {
+  let query = supabase.from('shipping_zones').select('*').order('sort_order', { ascending: true });
+  if (activeOnly) query = query.eq('active', true);
+  const { data, error } = await query;
+  if (error) {
+    console.warn('Could not load shipping_zones table:', error.message);
+    return [];
+  }
+  return (data || []) as ShippingZone[];
+}
+
+export async function createShippingZone(zone: Omit<ShippingZone, 'id'>) {
+  const { data, error } = await supabase.from('shipping_zones').insert([zone]).select().single();
+  if (error) throw error;
+  return data as ShippingZone;
+}
+
+export async function updateShippingZone(id: string, updates: Partial<ShippingZone>) {
+  const { data, error } = await supabase.from('shipping_zones').update(updates).eq('id', id).select().single();
+  if (error) throw error;
+  return data as ShippingZone;
+}
+
+export async function deleteShippingZone(id: string) {
+  const { data, error } = await supabase.from('shipping_zones').delete().eq('id', id).select('id');
+  if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error('Could not delete shipping location. Check admin permissions.');
+  }
+}
+
+// ============================================================
+// Manual Payment Methods (No Paystack)
+// ============================================================
+export interface PaymentMethod {
+  id: string;
+  name: string;
+  type: 'bank_transfer' | 'cash_on_delivery' | 'mobile_money' | 'other';
+  bank_name?: string | null;
+  account_name?: string | null;
+  account_number?: string | null;
+  instructions?: string | null;
+  active: boolean;
+  is_default?: boolean;
+  sort_order?: number;
+}
+
+export async function fetchPaymentMethods(activeOnly = false): Promise<PaymentMethod[]> {
+  let query = supabase.from('payment_methods').select('*').order('sort_order', { ascending: true });
+  if (activeOnly) query = query.eq('active', true);
+  const { data, error } = await query;
+  if (error) {
+    console.warn('Could not load payment_methods table:', error.message);
+    return [];
+  }
+  return (data || []) as PaymentMethod[];
+}
+
+export async function createPaymentMethod(method: Omit<PaymentMethod, 'id'>) {
+  const { data, error } = await supabase.from('payment_methods').insert([method]).select().single();
+  if (error) throw error;
+  return data as PaymentMethod;
+}
+
+export async function updatePaymentMethod(id: string, updates: Partial<PaymentMethod>) {
+  const { data, error } = await supabase.from('payment_methods').update(updates).eq('id', id).select().single();
+  if (error) throw error;
+  return data as PaymentMethod;
+}
+
+export async function deletePaymentMethod(id: string) {
+  const { data, error } = await supabase.from('payment_methods').delete().eq('id', id).select('id');
+  if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error('Could not delete payment method. Check admin permissions.');
+  }
+}
+
+export async function updateOrderPaymentStatus(id: string, paymentStatus: string) {
+  const { error } = await supabase.from('orders').update({ payment_status: paymentStatus }).eq('id', id);
+  if (error) throw error;
+}
+
+// Pre-written WhatsApp order message helper (used after checkout and in Order History)
+export function buildWhatsAppOrderUrl(
+  whatsappNumber: string,
+  order: {
+    id: string;
+    customerName?: string;
+    customerPhone?: string;
+    shippingLocation?: string;
+    deliveryAddress?: string;
+    paymentMethod?: string;
+    paymentReference?: string;
+    subtotal?: number;
+    shippingFee?: number;
+    discountAmount?: number;
+    pointsValue?: number;
+    totalAmount: number;
+  },
+  items: Array<{ name: string; quantity: number; unitPrice?: number }>
+) {
+  const cleanPhone = sanitizeWhatsAppNumber(whatsappNumber);
+  const itemsText = items
+    .map((item) =>
+      item.unitPrice != null
+        ? `- ${item.quantity}x ${item.name} (₦${(item.unitPrice * item.quantity).toLocaleString()})`
+        : `- ${item.quantity}x ${item.name}`
+    )
+    .join('\n');
+
+  const lines = [
+    `Hello Lima Essential Variety Store!`,
+    `I just placed an order on your website and would like to confirm it.`,
+    ``,
+    `*Order ID:* #${order.id.slice(0, 8).toUpperCase()}`,
+    order.customerName ? `*Name:* ${order.customerName}` : null,
+    order.customerPhone ? `*Phone:* ${order.customerPhone}` : null,
+    order.shippingLocation ? `*Delivery Location:* ${order.shippingLocation}` : null,
+    order.deliveryAddress ? `*Address:* ${order.deliveryAddress}` : null,
+    ``,
+    `*Items Ordered:*`,
+    itemsText,
+    ``,
+    order.subtotal != null ? `*Subtotal:* ₦${Number(order.subtotal).toLocaleString()}` : null,
+    order.shippingFee != null ? `*Shipping:* ₦${Number(order.shippingFee).toLocaleString()}` : null,
+    order.discountAmount ? `*Discount:* -₦${Number(order.discountAmount).toLocaleString()}` : null,
+    order.pointsValue ? `*Loyalty Points Used:* -₦${Number(order.pointsValue).toLocaleString()}` : null,
+    `*Total Payable:* ₦${Number(order.totalAmount).toLocaleString()}`,
+    ``,
+    order.paymentMethod ? `*Payment Method:* ${order.paymentMethod}` : null,
+    order.paymentReference ? `*Transfer Ref / Sender:* ${order.paymentReference}` : null,
+    ``,
+    `Please confirm receipt of my order and share delivery update. Thank you!`,
+  ].filter((line) => line !== null);
+
+  return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(lines.join('\n'))}`;
 }

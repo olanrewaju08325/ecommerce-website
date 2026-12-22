@@ -1,52 +1,72 @@
-import { useState, useEffect } from 'react';
-import { Zap, X, Clock } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { Zap, X, Clock, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { fetchProducts } from '../../lib/api';
+import { useSiteSettings } from '../context/SiteSettingsContext';
+import { supabase } from '../../lib/supabase';
 
 export function FlashSaleBanner() {
   const navigate = useNavigate();
-  const [isVisible, setIsVisible] = useState(false);
-  const [timeLeft, setTimeLeft] = useState({ hours: 0, minutes: 0, seconds: 0 });
-  const [targetDate, setTargetDate] = useState<Date | null>(null);
+  const settings = useSiteSettings();
+  const [hasFlashSale, setHasFlashSale] = useState(false);
+  const [dismissed, setDismissed] = useState(
+    () => Boolean(sessionStorage.getItem('lima_flash_banner_dismissed'))
+  );
+  const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
+  const [flashTargetDate, setFlashTargetDate] = useState<Date | null>(null);
 
-  useEffect(() => {
-    // Check if dismissed in this session
-    const isDismissed = sessionStorage.getItem('lima_flash_banner_dismissed');
-    if (isDismissed) return;
+  const isSeasonalEnabled = settings.promo_enabled === 'true';
 
-    // Check for active flash sales
-    fetchProducts({ isFlashSale: true, limit: 1 })
-      .then(res => {
-        if (res.data.length > 0) {
-          setIsVisible(true);
-          const expiries = res.data
-            .filter((p: any) => p.flash_sale_ends_at)
-            .map((p: any) => new Date(p.flash_sale_ends_at).getTime());
-          
-          if (expiries.length > 0) {
-            setTargetDate(new Date(Math.min(...expiries)));
-          }
-        }
+  const checkFlashSales = useCallback(() => {
+    fetchProducts({ isFlashSale: true, limit: 12 })
+      .then((res) => {
+        const activeFlash = res.data.filter(
+          (p: any) => !p.flash_sale_ends_at || new Date(p.flash_sale_ends_at).getTime() > Date.now()
+        );
+        setHasFlashSale(activeFlash.length > 0);
+        const expiries = activeFlash
+          .filter((p: any) => p.flash_sale_ends_at)
+          .map((p: any) => new Date(p.flash_sale_ends_at).getTime());
+        setFlashTargetDate(expiries.length > 0 ? new Date(Math.min(...expiries)) : null);
       })
       .catch(console.error);
   }, []);
 
   useEffect(() => {
-    if (!targetDate || !isVisible) return;
+    checkFlashSales();
+    const channel = supabase
+      .channel('banner-products-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => {
+        checkFlashSales();
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [checkFlashSales]);
+
+  const targetDate = isSeasonalEnabled && settings.promo_ends_at
+    ? new Date(settings.promo_ends_at)
+    : flashTargetDate;
+
+  const isVisible = !dismissed && (isSeasonalEnabled || hasFlashSale);
+
+  useEffect(() => {
+    if (!targetDate || !isVisible || Number.isNaN(targetDate.getTime())) return;
 
     const calculateTime = () => {
-      const now = new Date().getTime();
-      const diff = targetDate.getTime() - now;
-
+      const diff = targetDate.getTime() - Date.now();
       if (diff <= 0) {
-        setIsVisible(false);
+        setTimeLeft({ days: 0, hours: 0, minutes: 0, seconds: 0 });
         return;
       }
 
       setTimeLeft({
+        days: Math.floor(diff / (1000 * 60 * 60 * 24)),
         hours: Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60)),
         minutes: Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60)),
-        seconds: Math.floor((diff % (1000 * 60)) / 1000)
+        seconds: Math.floor((diff % (1000 * 60)) / 1000),
       });
     };
 
@@ -57,44 +77,63 @@ export function FlashSaleBanner() {
 
   const handleDismiss = (e: React.MouseEvent) => {
     e.stopPropagation();
-    setIsVisible(false);
+    setDismissed(true);
     sessionStorage.setItem('lima_flash_banner_dismissed', 'true');
   };
 
   if (!isVisible) return null;
 
+  const hasTimer =
+    targetDate &&
+    !Number.isNaN(targetDate.getTime()) &&
+    targetDate.getTime() > Date.now();
+
+  const timerText =
+    timeLeft.days > 0
+      ? `${timeLeft.days}d ${String(timeLeft.hours).padStart(2, '0')}:${String(timeLeft.minutes).padStart(2, '0')}:${String(timeLeft.seconds).padStart(2, '0')}`
+      : `${String(timeLeft.hours).padStart(2, '0')}:${String(timeLeft.minutes).padStart(2, '0')}:${String(timeLeft.seconds).padStart(2, '0')}`;
+
   return (
-    <div 
+    <div
       onClick={() => navigate('/promotions')}
-      className="bg-rose-600 text-white py-2.5 px-4 cursor-pointer hover:bg-rose-700 transition-colors sticky top-0 z-[60] shadow-lg overflow-hidden group"
+      className={`${isSeasonalEnabled ? 'bg-primary hover:bg-primary/95' : 'bg-rose-600 hover:bg-rose-700'} text-white py-2.5 px-4 cursor-pointer transition-colors sticky top-0 z-[60] shadow-lg overflow-hidden group`}
     >
-      <div className="absolute inset-0 bg-white/5 opacity-0 group-hover:opacity-100 transition-opacity"></div>
-      <div className="max-w-7xl mx-auto flex items-center justify-between">
-        <div className="flex items-center gap-3 sm:gap-6">
-          <div className="flex items-center gap-2">
-            <Zap className="w-4 h-4 text-amber-300 fill-amber-300 animate-pulse" />
-            <span className="bg-white/20 px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-tighter">Flash Sale Live</span>
+      <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 sm:gap-5 min-w-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isSeasonalEnabled ? (
+              <Sparkles className="w-4 h-4 text-amber-300" />
+            ) : (
+              <Zap className="w-4 h-4 text-amber-300 fill-amber-300 animate-pulse" />
+            )}
+            <span className="bg-white/20 px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-tighter">
+              {isSeasonalEnabled ? (settings.promo_badge || 'Seasonal Sale') : 'Flash Sale Live'}
+            </span>
           </div>
-          
-          <div className="hidden sm:flex items-center gap-2 text-sm font-bold">
-            <span className="opacity-80">Deals ending in</span>
-            <div className="flex items-center gap-1 tabular-nums bg-black/20 px-3 py-1 rounded-lg">
-              <Clock className="w-3.5 h-3.5" />
-              <span>{String(timeLeft.hours).padStart(2, '0')}:{String(timeLeft.minutes).padStart(2, '0')}:{String(timeLeft.seconds).padStart(2, '0')}</span>
-            </div>
-          </div>
-          
-          <span className="sm:hidden text-xs font-bold">
-            Ends in {String(timeLeft.hours).padStart(2, '0')}:{String(timeLeft.minutes).padStart(2, '0')}:{String(timeLeft.seconds).padStart(2, '0')}
+
+          <span className="hidden md:inline text-xs sm:text-sm font-bold truncate opacity-95">
+            {isSeasonalEnabled ? settings.promo_banner_text : 'Deals ending soon'}
           </span>
+
+          {hasTimer && (
+            <div className="flex items-center gap-1 tabular-nums bg-black/20 px-2.5 py-0.5 sm:py-1 rounded-lg text-xs font-bold shrink-0">
+              <Clock className="w-3.5 h-3.5" />
+              <span>{timerText}</span>
+            </div>
+          )}
         </div>
 
-        <div className="flex items-center gap-4">
-          <button className="hidden md:block bg-white text-rose-600 px-4 py-1 rounded-full text-xs font-black uppercase tracking-wider hover:bg-amber-100 transition-colors">
+        <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+          <button
+            type="button"
+            className={`hidden sm:block bg-white ${isSeasonalEnabled ? 'text-primary' : 'text-rose-600'} px-4 py-1 rounded-full text-xs font-black uppercase tracking-wider hover:bg-amber-100 transition-colors`}
+          >
             Shop Now
           </button>
-          <button 
+          <button
+            type="button"
             onClick={handleDismiss}
+            aria-label="Dismiss announcement"
             className="p-1 hover:bg-white/20 rounded-full transition-colors"
           >
             <X className="w-4 h-4" />

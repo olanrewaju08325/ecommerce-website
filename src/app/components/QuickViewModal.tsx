@@ -28,24 +28,26 @@ export function QuickViewModal({ product, isOpen, onClose }: QuickViewModalProps
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-4xl bg-white dark:bg-gray-900 border-none rounded-[40px] p-0 overflow-hidden shadow-2xl">
-        <div className="flex flex-col md:flex-row h-full max-h-[90vh]">
+      <DialogContent className="w-[calc(100%-1.5rem)] sm:max-w-4xl bg-white dark:bg-gray-900 border-none rounded-3xl sm:rounded-[40px] p-0 overflow-hidden shadow-2xl max-h-[90vh]">
+        <div className="flex flex-col md:flex-row max-h-[90vh] overflow-y-auto">
           {/* Image Section */}
-          <div className="w-full md:w-1/2 bg-gray-50 dark:bg-gray-800 relative group overflow-hidden">
+          <div className="w-full md:w-1/2 h-56 sm:h-72 md:h-auto shrink-0 bg-gray-50 dark:bg-gray-800 relative group overflow-hidden">
             <img
               src={product.image_url}
               alt={product.name}
+              loading="lazy"
+              decoding="async"
               className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
             />
             {product.is_flash_sale && (
-              <div className="absolute top-6 left-6 bg-red-600 text-white text-[10px] font-black uppercase tracking-[0.2em] px-4 py-2 rounded-full shadow-xl">
+              <div className="absolute top-4 left-4 md:top-6 md:left-6 bg-red-600 text-white text-[10px] font-black uppercase tracking-[0.2em] px-4 py-2 rounded-full shadow-xl">
                 Flash Sale
               </div>
             )}
           </div>
 
           {/* Details Section */}
-          <div className="w-full md:w-1/2 p-8 md:p-12 flex flex-col justify-center">
+          <div className="w-full md:w-1/2 p-6 sm:p-8 md:p-12 flex flex-col justify-center">
             <div className="space-y-6">
               <div>
                 <div className="flex items-center gap-2 mb-2">
@@ -79,10 +81,12 @@ export function QuickViewModal({ product, isOpen, onClose }: QuickViewModalProps
 
               <div className="space-y-4 pt-4">
                 <div className="flex items-center gap-4">
-                  <div className="flex items-center border border-gray-100 dark:border-gray-800 rounded-2xl p-1 bg-gray-50/50 dark:bg-gray-800/50">
+                  <div className="flex items-center border border-gray-200 dark:border-gray-700 rounded-2xl p-1 bg-gray-50 dark:bg-gray-800">
                     <button
+                      type="button"
+                      aria-label="Decrease quantity"
                       onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                      className="w-10 h-10 flex items-center justify-center text-gray-500 hover:text-gray-900 dark:hover:text-white transition-colors"
+                      className="w-10 h-10 flex items-center justify-center text-gray-700 dark:text-gray-200 hover:text-gray-900 dark:hover:text-white font-bold transition-colors"
                     >
                       -
                     </button>
@@ -90,8 +94,10 @@ export function QuickViewModal({ product, isOpen, onClose }: QuickViewModalProps
                       {quantity}
                     </span>
                     <button
+                      type="button"
+                      aria-label="Increase quantity"
                       onClick={() => setQuantity(quantity + 1)}
-                      className="w-10 h-10 flex items-center justify-center text-gray-500 hover:text-gray-900 dark:hover:text-white transition-colors"
+                      className="w-10 h-10 flex items-center justify-center text-gray-700 dark:text-gray-200 hover:text-gray-900 dark:hover:text-white font-bold transition-colors"
                     >
                       +
                     </button>
@@ -100,8 +106,9 @@ export function QuickViewModal({ product, isOpen, onClose }: QuickViewModalProps
 
                 <div className="flex gap-3">
                   <button
+                    type="button"
                     onClick={handleAddToCart}
-                    className="flex-1 bg-gray-900 dark:bg-white text-white dark:text-gray-900 font-black py-4 rounded-2xl flex items-center justify-center gap-2 hover:bg-primary dark:hover:bg-primary dark:hover:text-white transition-all duration-300 shadow-lg active:scale-95"
+                    className="flex-1 bg-primary text-primary-foreground font-black py-4 rounded-2xl flex items-center justify-center gap-2 hover:bg-primary/90 transition-all duration-300 shadow-lg active:scale-95"
                   >
                     <ShoppingCart className="w-5 h-5" />
                     Add to Cart
@@ -109,7 +116,8 @@ export function QuickViewModal({ product, isOpen, onClose }: QuickViewModalProps
                   <Link
                     to={`/product/${product.id}`}
                     onClick={onClose}
-                    className="w-14 h-14 bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl flex items-center justify-center text-gray-900 dark:text-white hover:bg-white dark:hover:bg-gray-700 transition-all shadow-sm group"
+                    aria-label="View full product details"
+                    className="w-14 h-14 bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl flex items-center justify-center text-gray-900 dark:text-white hover:bg-gray-200 dark:hover:bg-gray-700 transition-all shadow-sm group"
                   >
                     <Eye className="w-6 h-6 group-hover:scale-110 transition-transform" />
                   </Link>

@@ -1,0 +1,597 @@
+-- ============================================================
+-- LIMA ESSENTIAL VARIETY STORE — FULL MIGRATION & SECURITY FIX
+-- Safe to re-run | Admin: olanrewajuhamilot@gmail.com
+-- Includes: Begoro shipping zones, manual payment methods (no Paystack),
+--           editable seasonal campaigns, realtime product/order sync
+-- ============================================================
+
+-- 1. ADMIN CHECK (supports one or multiple admin emails)
+CREATE OR REPLACE FUNCTION public.is_admin()
+RETURNS boolean AS $$
+BEGIN
+  RETURN LOWER(COALESCE(auth.jwt() ->> 'email', '')) IN (
+    LOWER('olanrewajuhamilot@gmail.com')
+    -- To also allow another email, uncomment the line below:
+    -- , LOWER('olanrewajurodia31@gmail.com')
+  );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER STABLE SET search_path = public;
+
+ALTER TABLE site_settings ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "site_settings_public_read" ON site_settings;
+DROP POLICY IF EXISTS "site_settings_admin_all"   ON site_settings;
+CREATE POLICY "site_settings_public_read" ON site_settings
+  FOR SELECT USING (true);
+CREATE POLICY "site_settings_admin_all" ON site_settings
+  FOR ALL USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+INSERT INTO site_settings (key, value) VALUES
+  ('admin_email',             'olanrewajuhamilot@gmail.com'),
+  ('promo_enabled',           'false'),
+  ('promo_badge',             'New Year Sale'),
+  ('promo_title',             'NEW YEAR'),
+  ('promo_highlight',         'MEGA SALE'),
+  ('promo_subtitle',          'Fresh deals on everyday essentials. Limited-time seasonal offers!'),
+  ('promo_banner_text',       'New Year Sale is live — shop seasonal deals now!'),
+  ('promo_ends_at',           '')
+ON CONFLICT (key) DO UPDATE SET
+  value = CASE
+    WHEN site_settings.key = 'admin_email' THEN EXCLUDED.value
+    ELSE site_settings.value
+  END;
+
+-- Default editable branding & landing page content (preserves any edits already made in Admin)
+INSERT INTO site_settings (key, value) VALUES
+  ('logo_url',                '/lima-logo.jpg'),
+  ('logo_text',               'Lima Essential Variety Store'),
+  ('brand_motto',             'Everyday Quality, Delivered with Care'),
+  ('primary_color',           '#1e3a8a'),
+  ('accent_color',            '#c2410c'),
+  ('hero_badge',              'New Arrivals • Everyday Essentials'),
+  ('banner_headline',         'Quality Essentials Delivered To You'),
+  ('banner_subtext',          'Discover trusted everyday electronics, home goods, fashion, and lifestyle essentials at fair prices — delivered fast across Begoro and nationwide.'),
+  ('hero_cta_primary_text',   'Shop Now'),
+  ('hero_cta_secondary_text', 'Explore Featured'),
+  ('categories_eyebrow',      'Browse Store'),
+  ('categories_title',        'Shop by Category'),
+  ('featured_eyebrow',        'Customer Favorites'),
+  ('featured_title',          'Featured Products'),
+  ('featured_subtitle',       'Hand-picked quality essentials loved by our shoppers'),
+  ('testimonials_eyebrow',    'Customer Reviews'),
+  ('testimonials_title',      'What Our Customers Say'),
+  ('testimonials_json',       '[{"name":"Tunde O.","role":"Verified Buyer","body":"Delivery was super fast and my order arrived neatly packed in great condition.","rate":5},{"name":"Amaka R.","role":"Verified Buyer","body":"Great quality products at honest prices. You can tell everything is carefully selected.","rate":5},{"name":"Ibrahim K.","role":"Verified Buyer","body":"Smooth manual transfer and quick confirmation on WhatsApp. Very helpful team!","rate":5}]'),
+  ('features_json',           '[{"name":"Fast Delivery","desc":"Quick dispatch in Begoro and reliable nationwide shipping","icon":"Truck","color":"blue"},{"name":"Quality Guarantee","desc":"Every item is checked for durability and authenticity","icon":"ShieldCheck","color":"green"},{"name":"Easy Returns","desc":"Simple 7-day support if an item has any issue","icon":"RefreshCw","color":"amber"},{"name":"Friendly Support","desc":"Real help via WhatsApp before and after your order","icon":"Headphones","color":"primary"}]'),
+  ('newsletter_title',        'Join Our Newsletter'),
+  ('newsletter_subtitle',     'Get seasonal sales, restock alerts, and special discounts delivered to your inbox.'),
+  ('newsletter_note',         'No spam — unsubscribe anytime.')
+ON CONFLICT (key) DO NOTHING;
+
+
+-- 2. SHIPPING ZONES TABLE (Main location: Begoro + editable other locations)
+CREATE TABLE IF NOT EXISTS shipping_zones (
+  id             uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  name           text        UNIQUE NOT NULL,
+  fee            numeric     NOT NULL DEFAULT 0 CHECK (fee >= 0),
+  estimated_days text        DEFAULT 'Same day / Next day',
+  is_default     boolean     DEFAULT false,
+  active         boolean     DEFAULT true,
+  sort_order     integer     DEFAULT 0,
+  created_at     timestamptz DEFAULT now()
+);
+
+ALTER TABLE shipping_zones ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "shipping_zones_public_read" ON shipping_zones;
+DROP POLICY IF EXISTS "shipping_zones_admin_all"   ON shipping_zones;
+CREATE POLICY "shipping_zones_public_read" ON shipping_zones
+  FOR SELECT USING (true);
+CREATE POLICY "shipping_zones_admin_all" ON shipping_zones
+  FOR ALL USING (public.is_admin());
+
+INSERT INTO shipping_zones (name, fee, estimated_days, is_default, active, sort_order) VALUES
+  ('Begoro', 1000, 'Same day delivery', true, true, 1),
+  ('Other Locations (Outside Begoro)', 2500, '1–3 business days', false, true, 2)
+ON CONFLICT (name) DO NOTHING;
+
+
+-- 3. PAYMENT METHODS TABLE (Manual transfer first — NO Paystack)
+CREATE TABLE IF NOT EXISTS payment_methods (
+  id             uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  name           text        UNIQUE NOT NULL,
+  type           text        NOT NULL DEFAULT 'bank_transfer'
+                             CHECK (type IN ('bank_transfer', 'cash_on_delivery', 'mobile_money', 'other')),
+  bank_name      text,
+  account_name   text,
+  account_number text,
+  instructions   text,
+  active         boolean     DEFAULT true,
+  is_default     boolean     DEFAULT false,
+  sort_order     integer     DEFAULT 0,
+  created_at     timestamptz DEFAULT now()
+);
+
+ALTER TABLE payment_methods ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "payment_methods_public_read" ON payment_methods;
+DROP POLICY IF EXISTS "payment_methods_admin_all"   ON payment_methods;
+CREATE POLICY "payment_methods_public_read" ON payment_methods
+  FOR SELECT USING (true);
+CREATE POLICY "payment_methods_admin_all" ON payment_methods
+  FOR ALL USING (public.is_admin());
+
+INSERT INTO payment_methods (name, type, bank_name, account_name, account_number, instructions, active, is_default, sort_order) VALUES
+  (
+    'Manual Bank Transfer',
+    'bank_transfer',
+    'Enter Bank Name in Admin',
+    'Lima Essential Variety Store',
+    '0000000000',
+    'Transfer the exact total to the account above, enter your transfer reference or sender name, and send your receipt on WhatsApp to confirm.',
+    true,
+    true,
+    1
+  ),
+  (
+    'Cash on Delivery (Begoro Only)',
+    'cash_on_delivery',
+    NULL,
+    NULL,
+    NULL,
+    'Pay with cash when your order is delivered to your address in Begoro.',
+    true,
+    false,
+    2
+  )
+ON CONFLICT (name) DO NOTHING;
+
+
+-- 4. FIX NOTIFICATIONS SELF-UPDATE POLICY
+DROP POLICY IF EXISTS "notifications_self_update" ON notifications;
+CREATE POLICY "notifications_self_update" ON notifications
+  FOR UPDATE USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+
+-- 5. HARDEN STORAGE BUCKETS, REVIEWS & NEWSLETTER POLICIES
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES
+  ('product-images',   'product-images',   true,  5242880, ARRAY['image/jpeg','image/png','image/webp','image/gif']),
+  ('site-assets',      'site-assets',      true,  5242880, ARRAY['image/jpeg','image/png','image/webp','image/gif']),
+  ('payment-receipts', 'payment-receipts', false, 5242880, ARRAY['image/jpeg','image/png','image/webp'])
+ON CONFLICT (id) DO UPDATE SET
+  public = EXCLUDED.public,
+  file_size_limit = EXCLUDED.file_size_limit,
+  allowed_mime_types = EXCLUDED.allowed_mime_types;
+
+DROP POLICY IF EXISTS "product_images_admin_upload" ON storage.objects;
+DROP POLICY IF EXISTS "product_images_admin_update" ON storage.objects;
+DROP POLICY IF EXISTS "product_images_admin_delete" ON storage.objects;
+CREATE POLICY "product_images_admin_upload" ON storage.objects
+  FOR INSERT TO authenticated
+  WITH CHECK (bucket_id = 'product-images' AND public.is_admin());
+CREATE POLICY "product_images_admin_update" ON storage.objects
+  FOR UPDATE TO authenticated
+  USING (bucket_id = 'product-images' AND public.is_admin())
+  WITH CHECK (bucket_id = 'product-images' AND public.is_admin());
+CREATE POLICY "product_images_admin_delete" ON storage.objects
+  FOR DELETE TO authenticated
+  USING (bucket_id = 'product-images' AND public.is_admin());
+
+DROP POLICY IF EXISTS "site_assets_public_read" ON storage.objects;
+DROP POLICY IF EXISTS "site_assets_admin_upload" ON storage.objects;
+DROP POLICY IF EXISTS "site_assets_admin_update" ON storage.objects;
+DROP POLICY IF EXISTS "site_assets_admin_delete" ON storage.objects;
+CREATE POLICY "site_assets_public_read" ON storage.objects
+  FOR SELECT USING (bucket_id = 'site-assets');
+CREATE POLICY "site_assets_admin_upload" ON storage.objects
+  FOR INSERT TO authenticated
+  WITH CHECK (bucket_id = 'site-assets' AND public.is_admin());
+CREATE POLICY "site_assets_admin_update" ON storage.objects
+  FOR UPDATE TO authenticated
+  USING (bucket_id = 'site-assets' AND public.is_admin())
+  WITH CHECK (bucket_id = 'site-assets' AND public.is_admin());
+CREATE POLICY "site_assets_admin_delete" ON storage.objects
+  FOR DELETE TO authenticated
+  USING (bucket_id = 'site-assets' AND public.is_admin());
+
+-- Private payment receipts: customers upload/read only inside their own user-id folder; admin can read/manage all
+DROP POLICY IF EXISTS "payment_receipts_owner_upload" ON storage.objects;
+DROP POLICY IF EXISTS "payment_receipts_owner_or_admin_read" ON storage.objects;
+DROP POLICY IF EXISTS "payment_receipts_admin_delete" ON storage.objects;
+CREATE POLICY "payment_receipts_owner_upload" ON storage.objects
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    bucket_id = 'payment-receipts'
+    AND (storage.foldername(name))[1] = auth.uid()::text
+  );
+CREATE POLICY "payment_receipts_owner_or_admin_read" ON storage.objects
+  FOR SELECT TO authenticated
+  USING (
+    bucket_id = 'payment-receipts'
+    AND (
+      public.is_admin()
+      OR (storage.foldername(name))[1] = auth.uid()::text
+    )
+  );
+CREATE POLICY "payment_receipts_admin_delete" ON storage.objects
+  FOR DELETE TO authenticated
+  USING (bucket_id = 'payment-receipts' AND public.is_admin());
+
+DROP POLICY IF EXISTS "reviews_auth_insert" ON reviews;
+DROP POLICY IF EXISTS "reviews_self_update" ON reviews;
+DROP POLICY IF EXISTS "reviews_self_delete" ON reviews;
+CREATE POLICY "reviews_auth_insert" ON reviews
+  FOR INSERT WITH CHECK (auth.uid() = customer_id);
+CREATE POLICY "reviews_self_update" ON reviews
+  FOR UPDATE USING (auth.uid() = customer_id)
+  WITH CHECK (auth.uid() = customer_id);
+CREATE POLICY "reviews_self_delete" ON reviews
+  FOR DELETE USING (auth.uid() = customer_id);
+
+CREATE OR REPLACE FUNCTION public.update_product_rating()
+RETURNS trigger AS $$
+DECLARE
+  v_product_id uuid := COALESCE(NEW.product_id, OLD.product_id);
+BEGIN
+  UPDATE products
+  SET
+    rating = COALESCE((SELECT ROUND(AVG(rating)::numeric, 1) FROM reviews WHERE product_id = v_product_id), 5),
+    review_count = (SELECT COUNT(*) FROM reviews WHERE product_id = v_product_id)
+  WHERE id = v_product_id;
+  RETURN COALESCE(NEW, OLD);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+DROP TRIGGER IF EXISTS on_review_inserted ON reviews;
+DROP TRIGGER IF EXISTS on_review_changed ON reviews;
+CREATE TRIGGER on_review_changed
+  AFTER INSERT OR UPDATE OR DELETE ON reviews
+  FOR EACH ROW EXECUTE PROCEDURE public.update_product_rating();
+
+DROP POLICY IF EXISTS "newsletter_admin_all" ON newsletter_subscribers;
+CREATE POLICY "newsletter_admin_all" ON newsletter_subscribers
+  FOR ALL USING (public.is_admin());
+
+
+-- 6. PREVENT USERS FROM TAMPERING WITH LOYALTY POINTS
+CREATE OR REPLACE FUNCTION public.protect_profile_loyalty_points()
+RETURNS trigger AS $$
+BEGIN
+  IF NEW.loyalty_points IS DISTINCT FROM OLD.loyalty_points
+     AND NOT public.is_admin()
+     AND current_user NOT IN ('postgres', 'supabase_admin', 'service_role')
+     AND COALESCE(current_setting('app.allow_points_update', true), '') <> 'true' THEN
+    NEW.loyalty_points := OLD.loyalty_points;
+  END IF;
+  NEW.updated_at := now();
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SET search_path = public;
+
+DROP TRIGGER IF EXISTS trg_protect_profile_loyalty_points ON profiles;
+CREATE TRIGGER trg_protect_profile_loyalty_points
+  BEFORE UPDATE ON profiles
+  FOR EACH ROW EXECUTE PROCEDURE public.protect_profile_loyalty_points();
+
+
+-- 7. ADD DELIVERY, SHIPPING ZONE, PAYMENT & TIMESTAMP COLUMNS ON ORDERS
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_name     text;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_phone    text;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_address  text;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_location text;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method    text DEFAULT 'Manual Bank Transfer';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_status    text DEFAULT 'pending_verification';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_reference   text;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_receipt_url text;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS updated_at          timestamptz DEFAULT now();
+
+ALTER TABLE loyalty_transactions ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now();
+UPDATE loyalty_transactions SET created_at = earned_at WHERE created_at IS NULL AND earned_at IS NOT NULL;
+
+DROP POLICY IF EXISTS "orders_customer_update" ON orders;
+CREATE POLICY "orders_customer_update" ON orders
+  FOR UPDATE USING (auth.uid() = customer_id AND status = 'pending')
+  WITH CHECK (auth.uid() = customer_id AND status = 'cancelled');
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'admin_activity_log_admin_profile_fkey'
+  ) THEN
+    ALTER TABLE admin_activity_log
+      ADD CONSTRAINT admin_activity_log_admin_profile_fkey
+      FOREIGN KEY (admin_id) REFERENCES public.profiles(id) ON DELETE SET NULL NOT VALID;
+  END IF;
+END $$;
+
+
+-- 8. OPTIONAL CROSS-DEVICE WISHLISTS TABLE
+CREATE TABLE IF NOT EXISTS wishlists (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id    uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  product_id uuid NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  created_at timestamptz DEFAULT now(),
+  UNIQUE (user_id, product_id)
+);
+ALTER TABLE wishlists ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "wishlists_self_all" ON wishlists;
+CREATE POLICY "wishlists_self_all" ON wishlists
+  FOR ALL USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+
+-- 9. SAFE PUBLIC ORDER TRACKING RPC
+DROP FUNCTION IF EXISTS public.track_order_public(uuid);
+CREATE OR REPLACE FUNCTION public.track_order_public(p_order_id uuid)
+RETURNS TABLE (id uuid, status text, created_at timestamptz) AS $$
+BEGIN
+  RETURN QUERY
+  SELECT o.id, o.status, o.created_at
+  FROM orders o
+  WHERE o.id = p_order_id;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER STABLE SET search_path = public;
+
+GRANT EXECUTE ON FUNCTION public.track_order_public(uuid) TO anon, authenticated;
+
+
+-- 10. HARDENED ATOMIC CHECKOUT RPC (with shipping zone, manual payment & receipt screenshot support)
+DROP FUNCTION IF EXISTS public.create_order_secure(UUID, JSONB, TEXT, INTEGER, NUMERIC);
+DROP FUNCTION IF EXISTS public.create_order_secure(UUID, JSONB, TEXT, INTEGER, NUMERIC, TEXT, TEXT, TEXT);
+DROP FUNCTION IF EXISTS public.create_order_secure(UUID, JSONB, TEXT, INTEGER, NUMERIC, TEXT, TEXT, TEXT, UUID, TEXT, TEXT, TEXT);
+DROP FUNCTION IF EXISTS public.create_order_secure(UUID, JSONB, TEXT, INTEGER, NUMERIC, TEXT, TEXT, TEXT, UUID, TEXT, TEXT, TEXT, TEXT);
+
+CREATE OR REPLACE FUNCTION public.create_order_secure(
+  p_customer_id         UUID,
+  p_items               JSONB,
+  p_discount_code       TEXT DEFAULT NULL,
+  p_points_redeemed     INTEGER DEFAULT 0,
+  p_shipping_fee        NUMERIC DEFAULT 2000,
+  p_customer_name       TEXT DEFAULT NULL,
+  p_customer_phone      TEXT DEFAULT NULL,
+  p_delivery_address    TEXT DEFAULT NULL,
+  p_shipping_zone_id    UUID DEFAULT NULL,
+  p_shipping_location   TEXT DEFAULT NULL,
+  p_payment_method      TEXT DEFAULT NULL,
+  p_payment_reference   TEXT DEFAULT NULL,
+  p_payment_receipt_url TEXT DEFAULT NULL
+) RETURNS JSONB AS $$
+DECLARE
+  v_order_id      UUID;
+  v_item          RECORD;
+  v_unit_price    NUMERIC;
+  v_product_stock INTEGER;
+  v_subtotal      NUMERIC := 0;
+  v_discount_val  NUMERIC := 0;
+  v_final_total   NUMERIC;
+  v_points_rate   NUMERIC := 1;
+  v_points_val    NUMERIC := 0;
+  v_dc            RECORD;
+  v_earned_points INTEGER;
+  v_user_points   INTEGER;
+  v_shipping      NUMERIC := GREATEST(COALESCE(p_shipping_fee, 0), 0);
+  v_zone_name     TEXT := p_shipping_location;
+BEGIN
+  IF auth.uid() IS NULL OR (auth.uid() <> p_customer_id AND NOT public.is_admin()) THEN
+    RAISE EXCEPTION 'Unauthorized order request.';
+  END IF;
+
+  IF p_points_redeemed < 0 THEN
+    RAISE EXCEPTION 'Invalid points amount.';
+  END IF;
+
+  IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) < 1 OR jsonb_array_length(p_items) > 100 THEN
+    RAISE EXCEPTION 'Order must contain between 1 and 100 line items.';
+  END IF;
+
+  IF LENGTH(COALESCE(p_customer_name, '')) > 150
+     OR LENGTH(COALESCE(p_customer_phone, '')) > 40
+     OR LENGTH(COALESCE(p_delivery_address, '')) > 500
+     OR LENGTH(COALESCE(p_payment_reference, '')) > 200
+     OR LENGTH(COALESCE(p_payment_receipt_url, '')) > 400 THEN
+    RAISE EXCEPTION 'One or more order fields exceed allowed length.';
+  END IF;
+
+  -- Restrict uploaded receipt path to the authenticated customer's folder
+  IF p_payment_receipt_url IS NOT NULL AND TRIM(p_payment_receipt_url) <> '' THEN
+    IF NOT (
+      p_payment_receipt_url LIKE (p_customer_id::text || '/%')
+      AND p_payment_receipt_url !~ '\.\.'
+    ) THEN
+      RAISE EXCEPTION 'Invalid receipt upload path.';
+    END IF;
+  END IF;
+
+  -- Authoritative shipping fee lookup when a shipping zone is selected
+  IF p_shipping_zone_id IS NOT NULL THEN
+    SELECT fee, name INTO v_shipping, v_zone_name
+    FROM shipping_zones
+    WHERE id = p_shipping_zone_id AND active = true;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Selected shipping location is no longer available.';
+    END IF;
+  END IF;
+
+  SELECT loyalty_points INTO v_user_points
+  FROM profiles WHERE id = p_customer_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Customer profile not found.';
+  END IF;
+
+  IF p_points_redeemed > 0 THEN
+    IF COALESCE(v_user_points, 0) < p_points_redeemed THEN
+      RAISE EXCEPTION 'Insufficient loyalty points.';
+    END IF;
+    SELECT COALESCE(NULLIF(value, '')::numeric, 1) INTO v_points_rate
+    FROM site_settings WHERE key = 'points_redemption_rate';
+    v_points_val := p_points_redeemed * COALESCE(v_points_rate, 1);
+  END IF;
+
+  FOR v_item IN SELECT * FROM jsonb_to_recordset(p_items) AS x(id UUID, quantity INTEGER) LOOP
+    IF v_item.quantity IS NULL OR v_item.quantity <= 0 THEN
+      RAISE EXCEPTION 'Invalid item quantity.';
+    END IF;
+
+    SELECT
+      CASE
+        WHEN sale_price IS NOT NULL
+          AND sale_price < price
+          AND (
+            is_flash_sale = false
+            OR (
+              (flash_sale_starts_at IS NULL OR flash_sale_starts_at <= now())
+              AND (flash_sale_ends_at IS NULL OR flash_sale_ends_at > now())
+            )
+          )
+        THEN sale_price
+        ELSE price
+      END,
+      stock_quantity
+    INTO v_unit_price, v_product_stock
+    FROM products WHERE id = v_item.id FOR UPDATE;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Product % not found.', v_item.id;
+    END IF;
+    IF v_product_stock < v_item.quantity THEN
+      RAISE EXCEPTION 'Insufficient stock for product %.', v_item.id;
+    END IF;
+
+    v_subtotal := v_subtotal + (v_unit_price * v_item.quantity);
+
+    UPDATE products
+    SET
+      stock_quantity = stock_quantity - v_item.quantity,
+      in_stock = (stock_quantity - v_item.quantity) > 0
+    WHERE id = v_item.id;
+  END LOOP;
+
+  IF p_discount_code IS NOT NULL AND TRIM(p_discount_code) <> '' THEN
+    SELECT * INTO v_dc FROM discount_codes
+    WHERE code = UPPER(TRIM(p_discount_code))
+      AND active = true
+      AND (expires_at IS NULL OR expires_at > now())
+      AND (max_uses IS NULL OR uses_count < max_uses)
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Discount code is invalid, expired, or maxed out.';
+    END IF;
+    IF v_subtotal < COALESCE(v_dc.min_order, 0) THEN
+      RAISE EXCEPTION 'Minimum order amount not met for this discount code.';
+    END IF;
+
+    IF v_dc.type = 'percentage' THEN
+      v_discount_val := v_subtotal * (v_dc.value / 100);
+    ELSE
+      v_discount_val := v_dc.value;
+    END IF;
+
+    UPDATE discount_codes SET uses_count = uses_count + 1 WHERE id = v_dc.id;
+  END IF;
+
+  v_final_total := GREATEST(v_subtotal - v_discount_val - v_points_val + v_shipping, 0);
+
+  INSERT INTO orders (
+    customer_id, status, total_amount, discount_code,
+    points_redeemed, shipping_fee, customer_name, customer_phone,
+    delivery_address, shipping_location, payment_method, payment_reference,
+    payment_receipt_url, payment_status, whatsapp_sent
+  )
+  VALUES (
+    p_customer_id, 'pending', v_final_total, NULLIF(UPPER(TRIM(p_discount_code)), ''),
+    p_points_redeemed, v_shipping, TRIM(p_customer_name), TRIM(p_customer_phone),
+    TRIM(p_delivery_address), v_zone_name, COALESCE(NULLIF(TRIM(p_payment_method), ''), 'Manual Bank Transfer'),
+    NULLIF(TRIM(p_payment_reference), ''), NULLIF(TRIM(p_payment_receipt_url), ''),
+    'pending_verification', true
+  )
+  RETURNING id INTO v_order_id;
+
+  FOR v_item IN SELECT * FROM jsonb_to_recordset(p_items) AS x(id UUID, quantity INTEGER) LOOP
+    INSERT INTO order_items (order_id, product_id, quantity, unit_price)
+    SELECT
+      v_order_id, id, v_item.quantity,
+      CASE
+        WHEN sale_price IS NOT NULL
+          AND sale_price < price
+          AND (
+            is_flash_sale = false
+            OR (
+              (flash_sale_starts_at IS NULL OR flash_sale_starts_at <= now())
+              AND (flash_sale_ends_at IS NULL OR flash_sale_ends_at > now())
+            )
+          )
+        THEN sale_price
+        ELSE price
+      END
+    FROM products WHERE id = v_item.id;
+  END LOOP;
+
+  v_earned_points := floor(v_final_total / 100);
+  IF p_points_redeemed > 0 THEN
+    INSERT INTO loyalty_transactions (user_id, order_id, type, points, description)
+    VALUES (p_customer_id, v_order_id, 'redeemed', -p_points_redeemed, 'Redeemed on Order #' || left(v_order_id::text, 8));
+  END IF;
+  IF v_earned_points > 0 THEN
+    INSERT INTO loyalty_transactions (user_id, order_id, type, points, description)
+    VALUES (p_customer_id, v_order_id, 'earned', v_earned_points, 'Earned from Order #' || left(v_order_id::text, 8));
+  END IF;
+
+  PERFORM set_config('app.allow_points_update', 'true', true);
+  UPDATE profiles
+  SET loyalty_points = COALESCE(loyalty_points, 0) - p_points_redeemed + v_earned_points
+  WHERE id = p_customer_id;
+
+  RETURN jsonb_build_object(
+    'order_id', v_order_id,
+    'total_amount', v_final_total,
+    'shipping_fee', v_shipping,
+    'shipping_location', v_zone_name,
+    'earned_points', v_earned_points
+  );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+REVOKE ALL ON FUNCTION public.create_order_secure(UUID, JSONB, TEXT, INTEGER, NUMERIC, TEXT, TEXT, TEXT, UUID, TEXT, TEXT, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.create_order_secure(UUID, JSONB, TEXT, INTEGER, NUMERIC, TEXT, TEXT, TEXT, UUID, TEXT, TEXT, TEXT, TEXT) TO authenticated;
+
+
+-- 11. PERFORMANCE INDEXES
+CREATE INDEX IF NOT EXISTS idx_products_category        ON products(category);
+CREATE INDEX IF NOT EXISTS idx_products_flash_sale      ON products(is_flash_sale) WHERE is_flash_sale = true;
+CREATE INDEX IF NOT EXISTS idx_products_created_at      ON products(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_product_images_product   ON product_images(product_id, sort_order);
+CREATE INDEX IF NOT EXISTS idx_orders_customer_created  ON orders(customer_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_status            ON orders(status);
+CREATE INDEX IF NOT EXISTS idx_order_items_order        ON order_items(order_id);
+CREATE INDEX IF NOT EXISTS idx_reviews_product_created  ON reviews(product_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_read  ON notifications(user_id, is_read, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_loyalty_user_earned      ON loyalty_transactions(user_id, earned_at DESC);
+CREATE INDEX IF NOT EXISTS idx_shipping_zones_active    ON shipping_zones(active, sort_order);
+CREATE INDEX IF NOT EXISTS idx_payment_methods_active   ON payment_methods(active, sort_order);
+
+
+-- 12. ENABLE REALTIME FOR INSTANT PRODUCT, SETTING & ORDER SYNC
+DO $$
+DECLARE
+  t text;
+  tables_to_publish text[] := ARRAY[
+    'products',
+    'categories',
+    'site_settings',
+    'shipping_zones',
+    'payment_methods',
+    'notifications',
+    'orders'
+  ];
+BEGIN
+  FOREACH t IN ARRAY tables_to_publish LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime' AND tablename = t
+    ) THEN
+      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE %I', t);
+    END IF;
+  END LOOP;
+END $$;
+
+NOTIFY pgrst, 'reload schema';

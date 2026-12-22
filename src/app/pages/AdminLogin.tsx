@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import { Lock, ArrowRight } from 'lucide-react';
-import { Link, useNavigate, Navigate } from 'react-router';
-import { useAuth } from '../context/AuthContext';
+import { Link, Navigate } from 'react-router';
+import { getAuthErrorMessage, useAuth } from '../context/AuthContext';
 import { toast } from 'sonner';
+import { useSiteSettings } from '../context/SiteSettingsContext';
+import { safeImageSrc } from '../../lib/security';
 
 export function AdminLogin() {
+  const settings = useSiteSettings();
+  const logoSrc = safeImageSrc(settings.logo_url, '/lima-logo.jpg');
   const { user, isAdmin, signInWithGoogle, signInWithEmail } = useAuth();
-  const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -23,7 +26,7 @@ export function AdminLogin() {
       await signInWithEmail(email, password);
       // Success is handled by the redirect at the top of the component
     } catch (err: any) {
-      toast.error(err.message || 'Authentication failed');
+      toast.error(getAuthErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -33,7 +36,7 @@ export function AdminLogin() {
     try {
       await signInWithGoogle(`${window.location.origin}/lima-admin-portal-2024`);
     } catch (err: any) {
-      toast.error(err.message || 'Google Auth failed');
+      toast.error(getAuthErrorMessage(err));
     }
   };
 
@@ -41,18 +44,22 @@ export function AdminLogin() {
     <div className="min-h-screen bg-gray-900 flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl p-8">
         <div className="text-center mb-8">
-          <Link to="/">
-            <div className="flex justify-center items-center gap-2 mb-4">
-              <div className="w-9 h-9 bg-gradient-to-br from-primary to-accent rounded-xl flex items-center justify-center text-white font-bold">L</div>
-              <span className="font-semibold text-gray-900 hidden sm:block">Lima Essential</span>
-            </div>
+          <Link to="/" className="inline-flex flex-col items-center gap-2 mb-4">
+            {logoSrc ? (
+              <img src={logoSrc} alt={settings.logo_text} className="w-16 h-16 rounded-2xl object-contain bg-white border border-gray-200 p-1 shadow-sm" />
+            ) : (
+              <div className="w-12 h-12 bg-primary rounded-xl flex items-center justify-center text-primary-foreground font-black text-xl">
+                {settings.logo_text.charAt(0)}
+              </div>
+            )}
+            <span className="font-extrabold text-gray-900">{settings.logo_text}</span>
           </Link>
-          <div className="inline-flex items-center space-x-2 bg-red-100 text-red-600 px-3 py-1 rounded-full text-xs font-bold mb-4 uppercase tracking-wider">
-            <Lock className="w-3 h-3" />
+          <div className="inline-flex items-center space-x-2 bg-red-100 text-red-800 px-3 py-1 rounded-full text-xs font-bold mb-4 uppercase tracking-wider">
+            <Lock className="w-3 h-3" aria-hidden="true" />
             <span>Restricted Access</span>
           </div>
           <h2 className="text-2xl font-bold text-gray-900">Admin Portal</h2>
-          <p className="text-gray-500 mt-2">Authorized personnel only</p>
+          <p className="text-gray-600 mt-1">Authorized personnel only</p>
         </div>
 
         <button 
@@ -77,9 +84,9 @@ export function AdminLogin() {
             <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
             <input required type="password" value={password} onChange={e => setPassword(e.target.value)} className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-primary focus:border-primary text-sm" placeholder="••••••••" />
           </div>
-          <button disabled={loading} type="submit" className="w-full flex items-center justify-center bg-gray-900 text-white font-medium py-3 rounded-xl hover:bg-gray-800 transition-colors mt-2 disabled:opacity-50">
+          <button disabled={loading} type="submit" className="w-full flex items-center justify-center bg-primary text-primary-foreground font-bold py-3 rounded-xl hover:bg-primary/90 transition-colors mt-2 disabled:opacity-50 shadow-sm">
             {loading ? 'Verifying...' : 'Access Portal'}
-            <ArrowRight className="ml-2 w-4 h-4" />
+            <ArrowRight className="ml-2 w-4 h-4" aria-hidden="true" />
           </button>
         </form>
 

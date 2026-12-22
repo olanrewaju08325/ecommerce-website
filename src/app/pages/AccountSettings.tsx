@@ -4,7 +4,7 @@ import { useProfile } from '../context/ProfileContext';
 import { toast } from 'sonner';
 import { Mail, User, Phone, MapPin, Coins, ShieldCheck, ArrowRight, Camera, Gift, CreditCard, Clock, Trash2, AlertTriangle, Upload } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
-import { fetchLoyaltyTransactions, uploadAvatar } from '../../lib/api';
+import { fetchLoyaltyTransactions, uploadAvatar, deleteUserAccount } from '../../lib/api';
 import { format } from 'date-fns';
 import { supabase } from '../../lib/supabase';
 import { validateNigerianPhone } from '../../lib/utils';
@@ -97,7 +97,6 @@ export function AccountSettings() {
     setDeleting(true);
     try {
       // Secure backend deletion flow
-      const { deleteUserAccount } = await import('../../lib/api');
       await deleteUserAccount();
       await signOut();
       navigate('/');
@@ -180,9 +179,11 @@ export function AccountSettings() {
                 )}
               </div>
               <button
+                type="button"
+                aria-label="Upload profile photo"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploadingAvatar}
-                className="absolute inset-0 bg-black/50 rounded-[24px] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                className="absolute inset-0 bg-black/55 rounded-[24px] flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
               >
                 {uploadingAvatar ? <Upload className="w-5 h-5 text-white animate-bounce" /> : <Camera className="w-5 h-5 text-white" />}
               </button>
@@ -202,9 +203,9 @@ export function AccountSettings() {
               <Coins className="w-6 h-6" />
             </div>
             <div>
-              <div className="text-[10px] font-black uppercase tracking-widest text-primary mb-0.5">LIMA Rewards Balance</div>
-              <div className="text-2xl font-black">{profile?.loyalty_points || 0} <span className="text-sm font-medium opacity-60">Points</span></div>
-              <div className="text-[10px] text-white/40 font-medium mt-0.5">≈ ₦{profile?.loyalty_points || 0} value · Click for history</div>
+              <div className="text-[10px] font-black uppercase tracking-widest text-amber-300 mb-0.5">LIMA Rewards Balance</div>
+              <div className="text-2xl font-black">{profile?.loyalty_points || 0} <span className="text-sm font-medium text-gray-200">Points</span></div>
+              <div className="text-[10px] text-gray-200 font-medium mt-0.5">≈ ₦{profile?.loyalty_points || 0} value · Click for history</div>
             </div>
           </button>
         </div>
@@ -261,9 +262,9 @@ export function AccountSettings() {
                   <label className="block text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2 ml-1">Email (Read Only)</label>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                      <Mail className="h-5 w-5 text-gray-300" />
+                      <Mail className="h-5 w-5 text-gray-500" />
                     </div>
-                    <input type="email" value={user?.email || ''} disabled className="w-full pl-12 pr-4 py-4 bg-gray-50 border border-gray-100 rounded-2xl text-sm font-semibold text-gray-400 cursor-not-allowed italic" />
+                    <input type="email" value={user?.email || ''} disabled className="w-full pl-12 pr-4 py-4 bg-gray-100 border border-gray-200 rounded-2xl text-sm font-semibold text-gray-600 cursor-not-allowed" />
                   </div>
                 </div>
                 <div>

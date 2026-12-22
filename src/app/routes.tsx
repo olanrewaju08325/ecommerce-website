@@ -1,79 +1,90 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { createBrowserRouter } from 'react-router';
 import { Layout } from './components/Layout';
-import { Home } from './pages/Home';
-import { Shop } from './pages/Shop';
-import { ProductDetails } from './pages/ProductDetails';
-import { Cart } from './pages/Cart';
-import { Login } from './pages/Login';
-import { AdminDashboard } from './pages/AdminDashboard';
-import { NotFound } from './pages/NotFound';
-
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { ProtectedAdminRoute } from './components/ProtectedAdminRoute';
 
-import { Categories } from './pages/Categories';
-import { Contact } from './pages/Contact';
-import { About } from './pages/About';
-import { PrivacyPolicy } from './pages/PrivacyPolicy';
-import { TermsOfService } from './pages/TermsOfService';
-import { ReturnPolicy } from './pages/ReturnPolicy';
-import { Account } from './pages/Account';
-import { AccountOrders } from './pages/AccountOrders';
-import { AccountSettings } from './pages/AccountSettings';
-import { AccountWishlist } from './pages/AccountWishlist';
-import { AdminLogin } from './pages/AdminLogin';
-import { Promotions } from './pages/Promotions';
-import { Comparison } from './pages/Comparison';
-import { TrackOrder } from './pages/TrackOrder';
-import { ForgotPassword } from './pages/ForgotPassword';
-import { ResetPassword } from './pages/ResetPassword';
-import { AccessDenied } from './pages/AccessDenied';
+const Home = lazy(() => import('./pages/Home').then((m) => ({ default: m.Home })));
+const Shop = lazy(() => import('./pages/Shop').then((m) => ({ default: m.Shop })));
+const ProductDetails = lazy(() => import('./pages/ProductDetails').then((m) => ({ default: m.ProductDetails })));
+const Cart = lazy(() => import('./pages/Cart').then((m) => ({ default: m.Cart })));
+const Login = lazy(() => import('./pages/Login').then((m) => ({ default: m.Login })));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
+const NotFound = lazy(() => import('./pages/NotFound').then((m) => ({ default: m.NotFound })));
+const Categories = lazy(() => import('./pages/Categories').then((m) => ({ default: m.Categories })));
+const Contact = lazy(() => import('./pages/Contact').then((m) => ({ default: m.Contact })));
+const About = lazy(() => import('./pages/About').then((m) => ({ default: m.About })));
+const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy').then((m) => ({ default: m.PrivacyPolicy })));
+const TermsOfService = lazy(() => import('./pages/TermsOfService').then((m) => ({ default: m.TermsOfService })));
+const ReturnPolicy = lazy(() => import('./pages/ReturnPolicy').then((m) => ({ default: m.ReturnPolicy })));
+const Account = lazy(() => import('./pages/Account').then((m) => ({ default: m.Account })));
+const AccountOrders = lazy(() => import('./pages/AccountOrders').then((m) => ({ default: m.AccountOrders })));
+const AccountSettings = lazy(() => import('./pages/AccountSettings').then((m) => ({ default: m.AccountSettings })));
+const AccountWishlist = lazy(() => import('./pages/AccountWishlist').then((m) => ({ default: m.AccountWishlist })));
+const AdminLogin = lazy(() => import('./pages/AdminLogin').then((m) => ({ default: m.AdminLogin })));
+const Promotions = lazy(() => import('./pages/Promotions').then((m) => ({ default: m.Promotions })));
+const Comparison = lazy(() => import('./pages/Comparison').then((m) => ({ default: m.Comparison })));
+const TrackOrder = lazy(() => import('./pages/TrackOrder').then((m) => ({ default: m.TrackOrder })));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword').then((m) => ({ default: m.ForgotPassword })));
+const ResetPassword = lazy(() => import('./pages/ResetPassword').then((m) => ({ default: m.ResetPassword })));
+const AccessDenied = lazy(() => import('./pages/AccessDenied').then((m) => ({ default: m.AccessDenied })));
+
+function PageLoader() {
+  return (
+    <div className="min-h-[50vh] flex items-center justify-center p-8">
+      <div className="w-10 h-10 border-4 border-primary/20 border-t-primary rounded-full animate-spin" />
+    </div>
+  );
+}
+
+const withSuspense = (node: React.ReactNode) => (
+  <Suspense fallback={<PageLoader />}>{node}</Suspense>
+);
 
 export const router = createBrowserRouter([
   {
     path: '/',
     Component: Layout,
     children: [
-      { index: true, Component: Home },
-      { path: 'shop', Component: Shop },
-      { path: 'product/:id', Component: ProductDetails },
-      { path: 'cart', Component: Cart },
-      { path: 'login', Component: Login },
-      { path: 'forgot-password', Component: ForgotPassword },
-      { path: 'reset-password', Component: ResetPassword },
-      { path: 'categories', Component: Categories },
-      { path: 'contact', Component: Contact },
-      { path: 'promotions', Component: Promotions },
-      { path: 'compare', Component: Comparison },
-      { path: 'track-order', Component: TrackOrder },
-      { path: 'about', Component: About },
-      { path: 'privacy-policy', Component: PrivacyPolicy },
-      { path: 'terms-of-service', Component: TermsOfService },
-      { path: 'return-policy', Component: ReturnPolicy },
-      { path: 'access-denied', Component: AccessDenied },
+      { index: true, element: withSuspense(<Home />) },
+      { path: 'shop', element: withSuspense(<Shop />) },
+      { path: 'product/:id', element: withSuspense(<ProductDetails />) },
+      { path: 'cart', element: withSuspense(<Cart />) },
+      { path: 'login', element: withSuspense(<Login />) },
+      { path: 'forgot-password', element: withSuspense(<ForgotPassword />) },
+      { path: 'reset-password', element: withSuspense(<ResetPassword />) },
+      { path: 'categories', element: withSuspense(<Categories />) },
+      { path: 'contact', element: withSuspense(<Contact />) },
+      { path: 'promotions', element: withSuspense(<Promotions />) },
+      { path: 'compare', element: withSuspense(<Comparison />) },
+      { path: 'track-order', element: withSuspense(<TrackOrder />) },
+      { path: 'about', element: withSuspense(<About />) },
+      { path: 'privacy-policy', element: withSuspense(<PrivacyPolicy />) },
+      { path: 'terms-of-service', element: withSuspense(<TermsOfService />) },
+      { path: 'return-policy', element: withSuspense(<ReturnPolicy />) },
+      { path: 'access-denied', element: withSuspense(<AccessDenied />) },
       {
         path: 'account',
-        element: <ProtectedRoute><Account /></ProtectedRoute>,
+        element: <ProtectedRoute>{withSuspense(<Account />)}</ProtectedRoute>,
         children: [
-          { index: true, Component: AccountSettings },
-          { path: 'orders', Component: AccountOrders },
-          { path: 'settings', Component: AccountSettings },
-          { path: 'wishlist', Component: AccountWishlist },
+          { index: true, element: withSuspense(<AccountSettings />) },
+          { path: 'orders', element: withSuspense(<AccountOrders />) },
+          { path: 'settings', element: withSuspense(<AccountSettings />) },
+          { path: 'wishlist', element: withSuspense(<AccountWishlist />) },
         ],
       },
-      { path: '*', Component: NotFound },
+      { path: '*', element: withSuspense(<NotFound />) },
     ],
   },
   {
     path: '/lima-admin-portal-2024',
     children: [
-      { index: true, Component: AdminLogin },
+      { index: true, element: withSuspense(<AdminLogin />) },
       {
         path: 'dashboard',
         element: (
           <ProtectedAdminRoute>
-            <AdminDashboard />
+            {withSuspense(<AdminDashboard />)}
           </ProtectedAdminRoute>
         ),
       },

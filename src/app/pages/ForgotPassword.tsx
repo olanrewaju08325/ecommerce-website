@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useAuth } from '../context/AuthContext';
+import { getAuthErrorMessage, useAuth } from '../context/AuthContext';
 import { Mail, ArrowLeft, Send } from 'lucide-react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
@@ -18,7 +18,7 @@ export function ForgotPassword() {
       setSubmitted(true);
       toast.success('Reset link sent to your email');
     } catch (err: any) {
-      toast.error(err.message || 'Failed to send reset link');
+      toast.error(getAuthErrorMessage(err));
     } finally {
       setLoading(false);
     }

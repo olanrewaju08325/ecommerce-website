@@ -1,10 +1,14 @@
 import { useState } from 'react';
-import { useAuth } from '../context/AuthContext';
+import { getAuthErrorMessage, useAuth } from '../context/AuthContext';
 import { Mail, Lock, ArrowRight, Users } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
+import { useSiteSettings } from '../context/SiteSettingsContext';
+import { safeImageSrc } from '../../lib/security';
 
 export function Login() {
+  const settings = useSiteSettings();
+  const logoSrc = safeImageSrc(settings.logo_url, '/lima-logo.jpg');
   const { signInWithGoogle, signInWithEmail, signUpWithEmail } = useAuth();
   const [isFlipped, setIsFlipped] = useState(false);
   const [email, setEmail] = useState('');
@@ -14,21 +18,27 @@ export function Login() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
+  const returnPath = searchParams.get('returnTo') || '/account/settings';
+
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     try {
       if (isFlipped) {
-        await signUpWithEmail(email, password, { full_name: fullName });
-        toast.success('Check your email for the confirmation link');
+        const result = await signUpWithEmail(email, password, { full_name: fullName });
+        if (result.needsEmailConfirmation) {
+          toast.success('Account created! Check your email (and spam folder) for the confirmation link.');
+        } else {
+          toast.success('Account created and signed in!');
+          navigate(returnPath);
+        }
       } else {
         await signInWithEmail(email, password);
         toast.success('Successfully logged in');
-        const returnPath = searchParams.get('returnTo') || '/account/settings';
         navigate(returnPath);
       }
     } catch (err: any) {
-      toast.error(err.message || 'Authentication failed');
+      toast.error(getAuthErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -36,36 +46,35 @@ export function Login() {
 
   const handleGoogleSignIn = async () => {
     try {
-      await signInWithGoogle();
+      const safeReturn = returnPath.startsWith('/') ? returnPath : '/account/settings';
+      await signInWithGoogle(`${window.location.origin}${safeReturn}`);
     } catch (err: any) {
-      toast.error(err.message || 'Google Auth failed');
+      toast.error(getAuthErrorMessage(err));
     }
   };
 
   return (
     <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-      <div className="w-full max-w-md" style={{ perspective: '1000px' }}>
-        <div 
-          className={`relative w-full transition-transform duration-700`}
-          style={{ 
-            transformStyle: 'preserve-3d', 
-            transform: isFlipped ? 'rotateY(180deg)' : 'rotateY(0deg)' 
-          }}
-        >
+      <div className="w-full max-w-md py-6">
+        <div className="relative w-full">
           {/* Front: Login */}
-          <div 
-            className="w-full bg-white rounded-3xl shadow-xl border border-gray-100 p-8"
-            style={{ backfaceVisibility: 'hidden' }}
+          <div
+            className={`w-full bg-white rounded-3xl shadow-xl border border-gray-100 p-6 sm:p-8 transition-all duration-300 ${isFlipped ? 'hidden' : 'block'}`}
           >
             <div className="text-center mb-8">
-              <Link to="/">
-                <div className="flex justify-center items-center gap-2 mb-4">
-                  <div className="w-9 h-9 bg-gradient-to-br from-primary to-accent rounded-xl flex items-center justify-center text-white font-bold">L</div>
-                  <span className="font-semibold text-gray-900">Lima Essential</span>
-                </div>
+              <Link to="/" className="inline-flex flex-col items-center gap-2 mb-4">
+                {logoSrc ? (
+                  <img src={logoSrc} alt={settings.logo_text} className="w-16 h-16 rounded-2xl object-contain bg-white border border-gray-200 p-1 shadow-sm" />
+                ) : (
+                  <div className="w-12 h-12 bg-primary rounded-xl flex items-center justify-center text-primary-foreground font-black text-xl">
+                    {settings.logo_text.charAt(0)}
+                  </div>
+                )}
+                <span className="font-extrabold text-gray-900">{settings.logo_text}</span>
+                {settings.brand_motto && <span className="text-xs text-gray-600 font-medium">{settings.brand_motto}</span>}
               </Link>
               <h2 className="text-2xl font-bold text-gray-900">Welcome Back</h2>
-              <p className="text-gray-500 mt-2">Sign in to your account</p>
+              <p className="text-gray-600 mt-1">Sign in to your account</p>
             </div>
 
             <button 
@@ -108,15 +117,15 @@ export function Login() {
                   </div>
                   <input required type="password" value={password} onChange={e => setPassword(e.target.value)} className="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-xl focus:ring-primary focus:border-primary text-sm" placeholder="••••••••" />
                 </div>
-                <div className="flex justify-end mt-1">
-                  <Link to="/forgot-password" title="Recover Access" className="text-[10px] font-bold text-gray-400 hover:text-primary transition-colors">
+                <div className="flex justify-end mt-1.5">
+                  <Link to="/forgot-password" title="Recover Access" className="text-xs font-semibold text-gray-600 hover:text-primary transition-colors">
                     Forgot Password?
                   </Link>
                 </div>
               </div>
-              <button disabled={loading} type="submit" className="w-full mt-2 flex items-center justify-center bg-gray-900 text-white font-medium py-3 rounded-xl hover:bg-primary transition-colors disabled:opacity-50">
+              <button disabled={loading} type="submit" className="w-full mt-2 flex items-center justify-center bg-primary text-primary-foreground font-bold py-3 rounded-xl hover:bg-primary/90 transition-colors disabled:opacity-50 shadow-sm">
                 {loading ? 'Processing...' : 'Sign In'}
-                {!loading && <ArrowRight className="ml-2 w-4 h-4" />}
+                {!loading && <ArrowRight className="ml-2 w-4 h-4" aria-hidden="true" />}
               </button>
             </form>
 
@@ -129,19 +138,23 @@ export function Login() {
           </div>
 
           {/* Back: Register */}
-          <div 
-            className="w-full bg-white rounded-3xl shadow-xl border border-gray-100 p-8 absolute top-0 left-0"
-            style={{ backfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}
+          <div
+            className={`w-full bg-white rounded-3xl shadow-xl border border-gray-100 p-6 sm:p-8 transition-all duration-300 ${isFlipped ? 'block' : 'hidden'}`}
           >
             <div className="text-center mb-8">
-              <Link to="/">
-                <div className="flex justify-center items-center gap-2 mb-4">
-                  <div className="w-9 h-9 bg-gradient-to-br from-primary to-accent rounded-xl flex items-center justify-center text-white font-bold">L</div>
-                  <span className="font-semibold text-gray-900">Lima Essential</span>
-                </div>
+              <Link to="/" className="inline-flex flex-col items-center gap-2 mb-4">
+                {logoSrc ? (
+                  <img src={logoSrc} alt={settings.logo_text} className="w-16 h-16 rounded-2xl object-contain bg-white border border-gray-200 p-1 shadow-sm" />
+                ) : (
+                  <div className="w-12 h-12 bg-primary rounded-xl flex items-center justify-center text-primary-foreground font-black text-xl">
+                    {settings.logo_text.charAt(0)}
+                  </div>
+                )}
+                <span className="font-extrabold text-gray-900">{settings.logo_text}</span>
+                {settings.brand_motto && <span className="text-xs text-gray-600 font-medium">{settings.brand_motto}</span>}
               </Link>
               <h2 className="text-2xl font-bold text-gray-900">Create Account</h2>
-              <p className="text-gray-500 mt-2">Join us today</p>
+              <p className="text-gray-600 mt-1">Join us today</p>
             </div>
 
             <button 
@@ -194,9 +207,9 @@ export function Login() {
                   <input required type="password" value={password} onChange={e => setPassword(e.target.value)} minLength={6} className="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-xl focus:ring-primary focus:border-primary text-sm" placeholder="••••••••" />
                 </div>
               </div>
-              <button disabled={loading} type="submit" className="w-full mt-2 flex items-center justify-center bg-primary text-white font-medium py-3 rounded-xl hover:bg-primary/90 transition-colors disabled:opacity-50">
+              <button disabled={loading} type="submit" className="w-full mt-2 flex items-center justify-center bg-primary text-primary-foreground font-bold py-3 rounded-xl hover:bg-primary/90 transition-colors disabled:opacity-50 shadow-sm">
                 {loading ? 'Processing...' : 'Create Account'}
-                {!loading && <ArrowRight className="ml-2 w-4 h-4" />}
+                {!loading && <ArrowRight className="ml-2 w-4 h-4" aria-hidden="true" />}
               </button>
             </form>
 

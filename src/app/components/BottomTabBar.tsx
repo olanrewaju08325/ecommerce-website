@@ -15,36 +15,37 @@ export function BottomTabBar() {
   ];
 
   return (
-    <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 px-4 pb-4">
-      <div className="bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl border border-gray-100 dark:border-gray-800 rounded-3xl shadow-2xl flex justify-around items-center h-16 px-2 overflow-hidden">
+    <nav aria-label="Mobile quick navigation" className="md:hidden fixed bottom-0 left-0 right-0 z-50 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="bg-white/95 dark:bg-gray-900/95 backdrop-blur-xl border border-gray-200 dark:border-gray-800 rounded-3xl shadow-2xl flex justify-around items-center h-16 px-1 sm:px-2 overflow-hidden">
         {tabs.map((tab) => (
           <NavLink
             key={tab.path}
             to={tab.path}
+            aria-label={tab.count ? `${tab.label} (${tab.count})` : tab.label}
             className={({ isActive }) =>
-              `relative flex flex-col items-center justify-center w-full h-full transition-all duration-300 ${
-                isActive ? 'text-primary' : 'text-gray-400 dark:text-gray-500'
+              `relative flex flex-col items-center justify-center w-full h-full transition-colors ${
+                isActive ? 'text-primary dark:text-blue-400' : 'text-gray-600 dark:text-gray-300'
               }`
             }
           >
             {({ isActive }) => (
               <>
                 <div className="relative">
-                  <tab.icon className={`w-6 h-6 transition-transform duration-300 ${isActive ? 'scale-110' : 'scale-100'}`} />
+                  <tab.icon className={`w-5 h-5 transition-transform duration-200 ${isActive ? 'scale-110' : 'scale-100'}`} aria-hidden="true" />
                   {tab.count !== undefined && tab.count > 0 && (
-                    <span className="absolute -top-1 -right-1 bg-primary text-white text-[10px] font-bold w-4 h-4 flex items-center justify-center rounded-full ring-2 ring-white dark:ring-gray-900">
+                    <span className="absolute -top-1.5 -right-2 bg-primary text-primary-foreground text-[10px] font-bold min-w-4 h-4 px-1 flex items-center justify-center rounded-full ring-2 ring-white dark:ring-gray-900">
                       {tab.count > 9 ? '9+' : tab.count}
                     </span>
                   )}
                 </div>
-                <span className={`text-[10px] font-bold mt-1 transition-all duration-300 ${isActive ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-1'}`}>
+                <span className={`text-[10px] mt-1 ${isActive ? 'font-extrabold' : 'font-semibold'}`}>
                   {tab.label}
                 </span>
-                
+
                 {isActive && (
                   <motion.div
                     layoutId="active-pill"
-                    className="absolute -bottom-1 w-1 h-1 bg-primary rounded-full"
+                    className="absolute bottom-1 w-4 h-0.5 bg-primary dark:bg-blue-400 rounded-full"
                     transition={{ type: 'spring', stiffness: 500, damping: 30 }}
                   />
                 )}
@@ -53,6 +54,6 @@ export function BottomTabBar() {
           </NavLink>
         ))}
       </div>
-    </div>
+    </nav>
   );
 }

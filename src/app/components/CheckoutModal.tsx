@@ -2,12 +2,36 @@ import { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 import { useAuth } from '../context/AuthContext';
 import { useProfile } from '../context/ProfileContext';
-import { createOrder } from '../../lib/api';
+import {
+  createOrder,
+  fetchShippingZones,
+  fetchPaymentMethods,
+  buildWhatsAppOrderUrl,
+  uploadPaymentReceipt,
+  type ShippingZone,
+  type PaymentMethod,
+} from '../../lib/api';
+import { validateImageUpload } from '../../lib/security';
 import { toast } from 'sonner';
 import confetti from 'canvas-confetti';
 import { useNavigate } from 'react-router';
 import { useSiteSettings } from '../context/SiteSettingsContext';
-import { Check, Coins, MapPin, ListChecks, CreditCard, ChevronRight, ArrowLeft } from 'lucide-react';
+import {
+  Check,
+  Coins,
+  MapPin,
+  ListChecks,
+  CreditCard,
+  ChevronRight,
+  ArrowLeft,
+  Copy,
+  MessageCircle,
+  Landmark,
+  Truck,
+  Upload,
+  Trash2,
+  Image as ImageIcon,
+} from 'lucide-react';
 import { formatNaira, validateNigerianPhone } from '../../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -30,13 +54,13 @@ export function CheckoutModal({
   total,
   discountCode,
   discountAmount,
-  clearCart
+  clearCart,
 }: CheckoutModalProps) {
   const { user } = useAuth();
   const { profile, refreshProfile } = useProfile();
   const settings = useSiteSettings();
   const navigate = useNavigate();
-  
+
   const [step, setStep] = useState<CheckoutStep>(1);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -44,11 +68,46 @@ export function CheckoutModal({
   const [usePoints, setUsePoints] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const shippingFee = Number(settings.shipping_fee || 0);
-  const redemptionRate = Number(settings.points_redemption_rate || 1);
-  const pointsValue = (profile?.loyalty_points || 0) * redemptionRate;
-  
-  const finalTotal = total - discountAmount + shippingFee - (usePoints ? pointsValue : 0);
+  const [zones, setZones] = useState<ShippingZone[]>([]);
+  const [selectedZoneId, setSelectedZoneId] = useState<string>('');
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
+  const [selectedPaymentId, setSelectedPaymentId] = useState<string>('');
+  const [paymentReference, setPaymentReference] = useState('');
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [receiptPreview, setReceiptPreview] = useState<string>('');
+  const [completedOrder, setCompletedOrder] = useState<{
+    id: string;
+    total: number;
+    whatsappUrl: string;
+    hasReceipt: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setCompletedOrder(null);
+    setStep(1);
+    setReceiptFile(null);
+    setReceiptPreview((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return '';
+    });
+
+    fetchShippingZones(true).then((list) => {
+      setZones(list);
+      if (list.length > 0) {
+        const def = list.find((z) => z.is_default) || list[0];
+        setSelectedZoneId((prev) => (list.some((z) => z.id === prev) ? prev : def.id));
+      }
+    });
+
+    fetchPaymentMethods(true).then((list) => {
+      setPaymentMethods(list);
+      if (list.length > 0) {
+        const def = list.find((m) => m.is_default) || list[0];
+        setSelectedPaymentId((prev) => (list.some((m) => m.id === prev) ? prev : def.id));
+      }
+    });
+  }, [isOpen]);
 
   useEffect(() => {
     if (profile) {
@@ -58,12 +117,30 @@ export function CheckoutModal({
     }
   }, [profile, user]);
 
+  const selectedZone = zones.find((z) => z.id === selectedZoneId) || null;
+  const selectedPayment = paymentMethods.find((m) => m.id === selectedPaymentId) || null;
+
+  const shippingFee = selectedZone ? Number(selectedZone.fee) : Number(settings.shipping_fee || 0);
+  const shippingLocation = selectedZone ? selectedZone.name : 'Begoro';
+  const paymentMethodName = selectedPayment ? selectedPayment.name : 'Manual Bank Transfer';
+
+  const redemptionRate = Number(settings.points_redemption_rate || 1);
+  const pointsValue = (profile?.loyalty_points || 0) * redemptionRate;
+  const finalTotal = Math.max(0, total - discountAmount + shippingFee - (usePoints ? pointsValue : 0));
+
+  const copyText = (value: string, label: string) => {
+    navigator.clipboard
+      ?.writeText(value)
+      .then(() => toast.success(`${label} copied!`))
+      .catch(() => toast.info(value));
+  };
+
   const validateStep1 = () => {
-    if (!name || !phone || !address) {
-      toast.error('Required fields missing for delivery.');
+    if (!name.trim() || !phone.trim() || !address.trim()) {
+      toast.error('Please fill in your name, phone number, and delivery address.');
       return false;
     }
-    if (!validateNigerianPhone(phone)) {
+    if (!validateNigerianPhone(phone.trim())) {
       return false;
     }
     return true;
@@ -78,46 +155,96 @@ export function CheckoutModal({
     if (step > 1) setStep((step - 1) as CheckoutStep);
   };
 
+  const handleReceiptChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const check = validateImageUpload(file, { receiptOnly: true, maxBytes: 5 * 1024 * 1024 });
+    if (!check.ok) {
+      toast.error(check.error || 'Please choose a JPG, PNG, or WebP screenshot under 5 MB.');
+      e.target.value = '';
+      return;
+    }
+    if (receiptPreview) URL.revokeObjectURL(receiptPreview);
+    setReceiptFile(file);
+    setReceiptPreview(URL.createObjectURL(file));
+  };
+
+  const clearReceipt = () => {
+    if (receiptPreview) URL.revokeObjectURL(receiptPreview);
+    setReceiptFile(null);
+    setReceiptPreview('');
+  };
+
   const handleSubmit = async () => {
     if (!user) return;
     setLoading(true);
 
     try {
+      let receiptPath: string | null = null;
+      if (receiptFile && selectedPayment?.type !== 'cash_on_delivery') {
+        receiptPath = await uploadPaymentReceipt(receiptFile, user.id);
+      }
+
       const orderData = {
         customer_id: user.id,
         status: 'pending',
         total_amount: finalTotal,
         discount_code: discountCode,
         whatsapp_sent: true,
-        points_redeemed: usePoints ? profile?.loyalty_points : 0,
-        shipping_fee: shippingFee
+        points_redeemed: usePoints ? profile?.loyalty_points || 0 : 0,
+        shipping_fee: shippingFee,
+        shipping_zone_id: selectedZone?.id || null,
+        shipping_location: shippingLocation,
+        payment_method: paymentMethodName,
+        payment_reference: paymentReference.trim() || null,
+        payment_receipt_url: receiptPath,
+        customer_name: name.trim(),
+        customer_phone: phone.trim(),
+        delivery_address: address.trim(),
       };
 
       const order = await createOrder(orderData, cartItems);
+      const serverTotal = typeof order.total_amount === 'number' ? order.total_amount : finalTotal;
+      const serverShipping = typeof order.shipping_fee === 'number' ? order.shipping_fee : shippingFee;
+      const serverLocation = order.shipping_location || shippingLocation;
+
+      const whatsappUrl = buildWhatsAppOrderUrl(
+        settings.whatsapp_number,
+        {
+          id: order.id,
+          customerName: name.trim(),
+          customerPhone: phone.trim(),
+          shippingLocation: serverLocation,
+          deliveryAddress: address.trim(),
+          paymentMethod: paymentMethodName,
+          paymentReference: paymentReference.trim() || undefined,
+          subtotal: total,
+          shippingFee: serverShipping,
+          discountAmount,
+          pointsValue: usePoints ? pointsValue : 0,
+          totalAmount: serverTotal,
+        },
+        cartItems.map((item) => ({
+          name: item.name,
+          quantity: item.quantity,
+          unitPrice: item.price,
+        }))
+      );
 
       confetti({
-        particleCount: 200,
-        spread: 80,
+        particleCount: 160,
+        spread: 75,
         origin: { y: 0.7 },
-        colors: ['#1e3a8a', '#fb923c', '#ffffff'] // Brand colors
+        colors: ['#1e3a8a', '#c2410c', '#ffffff'],
       });
 
       clearCart();
       refreshProfile();
-
-      const itemsList = cartItems.map(item => `${item.quantity}x ${item.name}`).join('%0A');
-      const message = `*LIMA EXCLUSIVE ORDER* (ID: ${order.id})%0A%0A*Customer:* ${name}%0A*Phone:* ${phone}%0A*Address:* ${address}%0A%0A*Items:*%0A${itemsList}%0A%0A*Subtotal:* ${formatNaira(total)}%0A*Shipping:* ${formatNaira(shippingFee)}%0A*Discount:* -${formatNaira(discountAmount)}%0A${usePoints ? `*Loyalty Applied:* -${formatNaira(pointsValue)}%0A` : ''}*Total Payable:* ${formatNaira(finalTotal)}%0A%0APlease confirm my exclusive order for delivery.`;
-
-      const whatsappNumber = settings.whatsapp_number;
-      window.open(`https://wa.me/${whatsappNumber}?text=${message}`, '_blank');
-      
-      toast.success('Order synchronized with distribution.');
-      onClose();
-      navigate('/account/orders');
-
-    } catch (error) {
-       console.error(error);
-       toast.error('System synchronization issue. Please retry.');
+      setCompletedOrder({ id: order.id, total: serverTotal, whatsappUrl, hasReceipt: Boolean(receiptPath) });
+      toast.success('Order placed! Save your order number below.');
+    } catch (error: any) {
+      console.error(error);
+      toast.error(error?.message || 'Could not place order. Please retry.');
     } finally {
       setLoading(false);
     }
@@ -125,200 +252,493 @@ export function CheckoutModal({
 
   const steps = [
     { id: 1, label: 'Delivery', icon: MapPin },
-    { id: 2, label: 'Review', icon: ListChecks },
-    { id: 3, label: 'Secure', icon: CreditCard },
+    { id: 2, label: 'Payment', icon: ListChecks },
+    { id: 3, label: 'Confirm', icon: CreditCard },
   ];
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-md bg-white dark:bg-gray-950 rounded-[48px] overflow-hidden border border-gray-100 dark:border-gray-800 p-0 shadow-2xl">
+      <DialogContent className="w-[calc(100%-1.5rem)] sm:max-w-lg bg-white dark:bg-gray-950 rounded-3xl sm:rounded-[40px] overflow-y-auto max-h-[90vh] border border-gray-100 dark:border-gray-800 p-0 shadow-2xl">
         <DialogHeader className="p-0">
-           <DialogTitle className="sr-only">Checkout Secure Tunnel</DialogTitle>
-           {/* Progress Tracker */}
-           <div className="bg-gray-50 dark:bg-gray-900/50 p-8 flex justify-between items-center relative overflow-hidden">
+          <DialogTitle className="sr-only">Checkout</DialogTitle>
+          {!completedOrder && (
+            <div className="bg-gray-50 dark:bg-gray-900/50 p-5 sm:p-7 flex justify-between items-center relative overflow-hidden">
               <div className="absolute top-0 left-0 w-full h-1 bg-gray-100 dark:bg-gray-800">
-                 <motion.div 
-                    initial={{ width: '0%' }}
-                    animate={{ width: `${(step / 3) * 100}%` }}
-                    className="h-full bg-primary"
-                 />
+                <motion.div
+                  initial={{ width: '0%' }}
+                  animate={{ width: `${(step / 3) * 100}%` }}
+                  className="h-full bg-primary"
+                />
               </div>
-              {steps.map((s, i) => (
+              {steps.map((s) => (
                 <div key={s.id} className="relative z-10 flex flex-col items-center">
-                   <div className={`w-12 h-12 rounded-3xl flex items-center justify-center transition-all duration-700 ${step >= s.id ? 'bg-primary text-white shadow-2xl shadow-primary/30 rotate-0' : 'bg-white dark:bg-gray-950 text-gray-300 dark:text-gray-700 border-2 border-gray-50 dark:border-gray-900 rotate-12 group-hover:rotate-0'}`}>
-                      <s.icon className="w-5 h-5" />
-                   </div>
-                   <span className={`text-[9px] font-black uppercase tracking-[0.2em] mt-3 ${step >= s.id ? 'text-primary' : 'text-gray-300 dark:text-gray-600'}`}>{s.label}</span>
+                  <div
+                    className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-all duration-300 ${
+                      step >= s.id
+                        ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/25'
+                        : 'bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 border border-gray-300 dark:border-gray-700'
+                    }`}
+                  >
+                    <s.icon className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <span
+                    className={`text-[10px] font-extrabold uppercase tracking-wider mt-2 ${
+                      step >= s.id ? 'text-primary dark:text-blue-400' : 'text-gray-600 dark:text-gray-400'
+                    }`}
+                  >
+                    {s.label}
+                  </span>
                 </div>
               ))}
-           </div>
+            </div>
+          )}
         </DialogHeader>
 
-        <div className="p-10">
-          <AnimatePresence mode="wait">
-            {step === 1 && (
-              <motion.div
-                key="step1"
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 1.05 }}
-                className="space-y-8"
-              >
-                <div>
-                   <h3 className="text-2xl font-black text-gray-900 dark:text-white uppercase tracking-tighter leading-none mb-2">Delivery Node</h3>
-                   <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">Specify destination coordinates</p>
-                </div>
-                <div className="space-y-6">
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-gray-600 ml-1">Recipient Identity</label>
-                    <input
-                      required
-                      type="text"
-                      value={name}
-                      onChange={e => setName(e.target.value)}
-                      className="w-full px-6 py-5 bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-[28px] focus:bg-white dark:focus:bg-black focus:ring-8 focus:ring-primary/5 transition-all text-sm font-black outline-none text-gray-900 dark:text-white"
-                      placeholder="Enter Full Name..."
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-gray-600 ml-1">Secure Contact (WhatsApp)</label>
-                    <input
-                      required
-                      type="tel"
-                      value={phone}
-                      onChange={e => setPhone(e.target.value)}
-                      className="w-full px-6 py-5 bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-[28px] focus:bg-white dark:focus:bg-black focus:ring-8 focus:ring-primary/5 transition-all text-sm font-black outline-none text-gray-900 dark:text-white"
-                      placeholder="080 ..."
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-gray-600 ml-1">Final Destination</label>
-                    <textarea
-                      required
-                      rows={3}
-                      value={address}
-                      onChange={e => setAddress(e.target.value)}
-                      className="w-full px-6 py-5 bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-[28px] focus:bg-white dark:focus:bg-black focus:ring-8 focus:ring-primary/5 transition-all text-sm font-black outline-none resize-none text-gray-900 dark:text-white"
-                      placeholder="Specific delivery address..."
-                    />
-                  </div>
-                </div>
-              </motion.div>
-            )}
+        <div className="p-5 sm:p-8">
+          {completedOrder ? (
+            <div className="text-center space-y-5 py-3">
+              <div className="inline-flex items-center justify-center w-16 h-16 bg-green-100 text-green-800 rounded-2xl border border-green-300">
+                <Check className="w-9 h-9 stroke-[3]" aria-hidden="true" />
+              </div>
+              <div>
+                <h3 className="text-2xl font-black text-gray-900 dark:text-white tracking-tight mb-1">
+                  Order Placed!
+                </h3>
+                <p className="text-sm text-gray-600 dark:text-gray-300 font-medium">
+                  Total Payable: <strong className="text-gray-900 dark:text-white">{formatNaira(completedOrder.total)}</strong>
+                </p>
+              </div>
 
-            {step === 2 && (
-              <motion.div
-                key="step2"
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 1.05 }}
-                className="space-y-8"
-              >
-                <div>
-                   <h3 className="text-2xl font-black text-gray-900 dark:text-white uppercase tracking-tighter leading-none mb-2">Order Audit</h3>
-                   <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">Review financial breakdown</p>
-                </div>
-                
-                <div className="bg-gray-50 dark:bg-gray-900 rounded-[32px] p-8 space-y-4 border border-gray-100 dark:border-gray-800">
-                  <div className="flex justify-between text-[11px] font-black text-gray-400 uppercase tracking-widest leading-none">
-                    <span>Manifest Total</span>
-                    <span className="text-gray-900 dark:text-white font-black">{formatNaira(total)}</span>
-                  </div>
-                  <div className="flex justify-between text-[11px] font-black text-gray-400 uppercase tracking-widest leading-none">
-                    <span>Logistics Fee</span>
-                    <span className="text-gray-900 dark:text-white font-black">{formatNaira(shippingFee)}</span>
-                  </div>
-                  {discountAmount > 0 && (
-                    <div className="flex justify-between text-[11px] font-black text-rose-500 uppercase tracking-widest leading-none">
-                      <span>Promo Vector Applied</span>
-                      <span>-{formatNaira(discountAmount)}</span>
+              {/* Prominent Copyable Order Number Box */}
+              <div className="bg-slate-950 text-white rounded-2xl p-4 text-left space-y-3 border border-slate-800">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-slate-300">Order Number</div>
+                    <div className="text-2xl font-black tracking-wider text-white">
+                      #{completedOrder.id.slice(0, 8).toUpperCase()}
                     </div>
-                  )}
-                  {usePoints && (
-                     <div className="flex justify-between text-[11px] font-black text-primary uppercase tracking-widest leading-none">
-                        <span>Loyalty Credit Applied</span>
-                        <span>-{formatNaira(pointsValue)}</span>
-                     </div>
-                  )}
-                </div>
-
-                {profile && profile.loyalty_points > 0 && (
+                  </div>
                   <button
-                    onClick={() => setUsePoints(!usePoints)}
-                    className={`w-full p-6 rounded-[32px] border transition-all duration-500 flex items-center justify-between group ${usePoints ? 'bg-primary/5 border-primary shadow-2xl shadow-primary/10' : 'bg-white dark:bg-gray-950 border-gray-100 dark:border-gray-800 hover:border-primary/20'}`}
+                    type="button"
+                    onClick={() => copyText(`#${completedOrder.id.slice(0, 8).toUpperCase()}`, 'Order number')}
+                    className="px-3.5 py-2 bg-white text-slate-950 hover:bg-blue-100 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shrink-0"
                   >
-                    <div className="flex items-center gap-5">
-                      <div className={`w-14 h-14 rounded-2xl flex items-center justify-center transition-colors ${usePoints ? 'bg-primary text-white' : 'bg-amber-100 dark:bg-amber-900/20 text-amber-600'}`}>
-                        <Coins className={`w-6 h-6 ${usePoints ? 'animate-bounce' : ''}`} />
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" /> Copy
+                  </button>
+                </div>
+                <div className="pt-2.5 border-t border-slate-800 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">Full Tracking ID</div>
+                    <div className="text-xs font-mono text-slate-100 truncate">{completedOrder.id}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copyText(completedOrder.id, 'Tracking ID')}
+                    className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 shrink-0"
+                  >
+                    <Copy className="w-3 h-3" aria-hidden="true" /> Copy ID
+                  </button>
+                </div>
+              </div>
+
+              {completedOrder.hasReceipt && (
+                <div className="bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-2xl p-3 text-xs font-semibold text-blue-900 dark:text-blue-200 flex items-center justify-center gap-2">
+                  <ImageIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  Payment receipt screenshot attached securely.
+                </div>
+              )}
+
+              <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 rounded-2xl p-3.5 text-left text-xs text-emerald-900 dark:text-emerald-200 leading-relaxed">
+                Keep your Order Number above to track your delivery anytime. Tap below to send your pre-written confirmation to us on WhatsApp.
+              </div>
+              <div className="space-y-2.5">
+                <a
+                  href={completedOrder.whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-3.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-2xl font-black uppercase text-xs tracking-wider flex items-center justify-center gap-2 shadow-lg transition-all"
+                >
+                  <MessageCircle className="w-5 h-5" aria-hidden="true" />
+                  Send Order on WhatsApp
+                </a>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      navigate(`/track-order?id=${completedOrder.id}`);
+                    }}
+                    className="py-3 bg-primary text-primary-foreground rounded-2xl font-bold text-xs hover:bg-primary/90 transition-all"
+                  >
+                    Track Order
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      navigate('/account/orders');
+                    }}
+                    className="py-3 border border-gray-300 dark:border-gray-700 text-gray-800 dark:text-gray-200 rounded-2xl font-bold text-xs hover:bg-gray-50 dark:hover:bg-gray-900 transition-all"
+                  >
+                    My Orders
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              <AnimatePresence mode="wait">
+                {step === 1 && (
+                  <motion.div
+                    key="step1"
+                    initial={{ opacity: 0, x: -12 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: 12 }}
+                    className="space-y-5"
+                  >
+                    <div>
+                      <h3 className="text-xl font-black text-gray-900 dark:text-white tracking-tight">
+                        Delivery Details
+                      </h3>
+                      <p className="text-xs text-gray-500 font-medium">
+                        Choose your location and enter where we should deliver.
+                      </p>
+                    </div>
+
+                    <div className="space-y-4">
+                      <div>
+                        <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1.5">
+                          Full Name
+                        </label>
+                        <input
+                          required
+                          type="text"
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                          className="w-full px-4 py-3.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl focus:bg-white dark:focus:bg-black focus:ring-4 focus:ring-primary/10 transition-all text-sm font-semibold outline-none text-gray-900 dark:text-white"
+                          placeholder="Enter your full name"
+                        />
                       </div>
-                      <div className="text-left">
-                        <div className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Loyalty Balance</div>
-                        <div className="text-sm font-black text-gray-900 dark:text-white">Redeem {profile.loyalty_points} Points</div>
+
+                      <div>
+                        <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1.5">
+                          Phone Number (WhatsApp)
+                        </label>
+                        <input
+                          required
+                          type="tel"
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                          className="w-full px-4 py-3.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl focus:bg-white dark:focus:bg-black focus:ring-4 focus:ring-primary/10 transition-all text-sm font-semibold outline-none text-gray-900 dark:text-white"
+                          placeholder="080..."
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1.5 flex items-center gap-1.5">
+                          <Truck className="w-3.5 h-3.5 text-primary" />
+                          Delivery Location
+                        </label>
+                        {zones.length > 0 ? (
+                          <select
+                            value={selectedZoneId}
+                            onChange={(e) => setSelectedZoneId(e.target.value)}
+                            className="w-full px-4 py-3.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl focus:bg-white dark:focus:bg-black focus:ring-4 focus:ring-primary/10 transition-all text-sm font-semibold outline-none text-gray-900 dark:text-white"
+                          >
+                            {zones.map((z) => (
+                              <option key={z.id} value={z.id}>
+                                {z.name} — {formatNaira(z.fee)}{z.estimated_days ? ` (${z.estimated_days})` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <div className="px-4 py-3.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl text-sm font-semibold text-gray-700 dark:text-gray-300">
+                            Begoro — {formatNaira(shippingFee)}
+                          </div>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1.5">
+                          Street Address / Landmark
+                        </label>
+                        <textarea
+                          required
+                          rows={2}
+                          value={address}
+                          onChange={(e) => setAddress(e.target.value)}
+                          className="w-full px-4 py-3.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl focus:bg-white dark:focus:bg-black focus:ring-4 focus:ring-primary/10 transition-all text-sm font-semibold outline-none resize-none text-gray-900 dark:text-white"
+                          placeholder="House number, street, landmark..."
+                        />
                       </div>
                     </div>
-                    <div className="text-right">
-                       <div className="text-lg font-black text-primary">-{formatNaira(pointsValue)}</div>
-                       <div className="text-[8px] font-black uppercase text-primary/40 tracking-widest">{usePoints ? 'Applied' : 'Tap to use'}</div>
+                  </motion.div>
+                )}
+
+                {step === 2 && (
+                  <motion.div
+                    key="step2"
+                    initial={{ opacity: 0, x: -12 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: 12 }}
+                    className="space-y-5"
+                  >
+                    <div>
+                      <h3 className="text-xl font-black text-gray-900 dark:text-white tracking-tight">
+                        Review & Payment Method
+                      </h3>
+                      <p className="text-xs text-gray-500 font-medium">
+                        No online card gateway — pay manually via transfer or selected option.
+                      </p>
                     </div>
+
+                    <div className="bg-gray-50 dark:bg-gray-900 rounded-2xl p-4 space-y-2.5 border border-gray-100 dark:border-gray-800 text-xs">
+                      <div className="flex justify-between text-gray-500 font-semibold">
+                        <span>Items Subtotal</span>
+                        <span className="text-gray-900 dark:text-white font-bold">{formatNaira(total)}</span>
+                      </div>
+                      <div className="flex justify-between text-gray-500 font-semibold">
+                        <span>Shipping ({shippingLocation})</span>
+                        <span className="text-gray-900 dark:text-white font-bold">{formatNaira(shippingFee)}</span>
+                      </div>
+                      {discountAmount > 0 && (
+                        <div className="flex justify-between text-rose-500 font-bold">
+                          <span>Discount</span>
+                          <span>-{formatNaira(discountAmount)}</span>
+                        </div>
+                      )}
+                      {usePoints && (
+                        <div className="flex justify-between text-primary font-bold">
+                          <span>Loyalty Points</span>
+                          <span>-{formatNaira(pointsValue)}</span>
+                        </div>
+                      )}
+                      <div className="h-px bg-gray-200 dark:bg-gray-800 my-1" />
+                      <div className="flex justify-between text-sm font-black text-gray-900 dark:text-white">
+                        <span>Total Payable</span>
+                        <span className="text-primary">{formatNaira(finalTotal)}</span>
+                      </div>
+                    </div>
+
+                    {/* Payment Method Selection */}
+                    <div className="space-y-2.5">
+                      <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block">
+                        Select Payment Method
+                      </label>
+                      {paymentMethods.map((method) => {
+                        const isSelected = method.id === selectedPaymentId;
+                        return (
+                          <button
+                            key={method.id}
+                            type="button"
+                            onClick={() => setSelectedPaymentId(method.id)}
+                            className={`w-full text-left p-4 rounded-2xl border transition-all ${
+                              isSelected
+                                ? 'border-primary bg-primary/5 ring-2 ring-primary/15'
+                                : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-primary/40'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-2.5">
+                                <Landmark className={`w-4 h-4 ${isSelected ? 'text-primary' : 'text-gray-400'}`} />
+                                <span className="font-bold text-sm text-gray-900 dark:text-white">{method.name}</span>
+                              </div>
+                              <div className={`w-4 h-4 rounded-full border-2 ${isSelected ? 'border-primary bg-primary' : 'border-gray-300'}`} />
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Manual Bank Account Details Card */}
+                    {selectedPayment && (
+                      <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-2xl p-4 space-y-3">
+                        {selectedPayment.type === 'bank_transfer' && (selectedPayment.account_number || selectedPayment.bank_name) && (
+                          <div className="space-y-2 text-xs">
+                            {selectedPayment.bank_name && (
+                              <div className="flex justify-between items-center">
+                                <span className="text-amber-800/80 dark:text-amber-300 font-semibold">Bank:</span>
+                                <span className="font-black text-gray-900 dark:text-white">{selectedPayment.bank_name}</span>
+                              </div>
+                            )}
+                            {selectedPayment.account_name && (
+                              <div className="flex justify-between items-center">
+                                <span className="text-amber-800/80 dark:text-amber-300 font-semibold">Account Name:</span>
+                                <span className="font-black text-gray-900 dark:text-white">{selectedPayment.account_name}</span>
+                              </div>
+                            )}
+                            {selectedPayment.account_number && (
+                              <div className="flex justify-between items-center bg-white dark:bg-gray-900 rounded-xl px-3 py-2 border border-amber-200/70 dark:border-amber-800">
+                                <div>
+                                  <span className="block text-[9px] uppercase font-bold text-gray-400">Account Number</span>
+                                  <span className="font-black text-base tracking-wider text-gray-900 dark:text-white">
+                                    {selectedPayment.account_number}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => copyText(selectedPayment.account_number || '', 'Account number')}
+                                  className="px-3 py-1.5 bg-primary text-primary-foreground rounded-lg text-xs font-bold flex items-center gap-1"
+                                >
+                                  <Copy className="w-3.5 h-3.5" aria-hidden="true" /> Copy
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        {selectedPayment.instructions && (
+                          <p className="text-xs text-amber-950 dark:text-amber-200 leading-relaxed">
+                            {selectedPayment.instructions}
+                          </p>
+                        )}
+                        {selectedPayment.type !== 'cash_on_delivery' && (
+                          <div className="space-y-3">
+                            <input
+                              type="text"
+                              aria-label="Transfer reference or sender name"
+                              value={paymentReference}
+                              onChange={(e) => setPaymentReference(e.target.value)}
+                              placeholder="Optional: Sender name or transfer reference"
+                              className="w-full px-3.5 py-2.5 bg-white dark:bg-gray-900 border border-amber-300 dark:border-amber-700 rounded-xl text-xs font-semibold outline-none focus:ring-2 focus:ring-primary/30 text-gray-900 dark:text-white placeholder:text-gray-500"
+                            />
+
+                            {/* Transfer Receipt Screenshot Upload */}
+                            <div className="bg-white dark:bg-gray-900 rounded-xl border border-dashed border-amber-400 dark:border-amber-700 p-3">
+                              <div className="text-[11px] font-extrabold text-gray-900 dark:text-white mb-1 flex items-center gap-1.5">
+                                <Upload className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+                                Upload Payment Receipt Screenshot (Optional)
+                              </div>
+                              <p className="text-[11px] text-gray-600 dark:text-gray-300 mb-2">
+                                JPG, PNG, or WebP up to 5 MB. Stored privately for verification.
+                              </p>
+                              {receiptPreview ? (
+                                <div className="flex items-center gap-3 bg-gray-50 dark:bg-gray-800 p-2 rounded-lg border border-gray-200 dark:border-gray-700">
+                                  <img
+                                    src={receiptPreview}
+                                    alt="Payment receipt preview"
+                                    className="w-12 h-12 rounded-lg object-cover border border-gray-300"
+                                  />
+                                  <div className="flex-1 min-w-0">
+                                    <div className="text-xs font-bold text-gray-900 dark:text-white truncate">{receiptFile?.name}</div>
+                                    <div className="text-[11px] text-green-700 dark:text-green-400 font-semibold">Ready to upload</div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={clearReceipt}
+                                    aria-label="Remove receipt screenshot"
+                                    className="p-2 text-red-700 hover:bg-red-50 rounded-lg"
+                                  >
+                                    <Trash2 className="w-4 h-4" aria-hidden="true" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <label className="inline-flex items-center gap-1.5 px-3 py-2 bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg text-xs font-bold cursor-pointer">
+                                  <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                                  Choose Screenshot
+                                  <input
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp"
+                                    onChange={handleReceiptChange}
+                                    className="sr-only"
+                                  />
+                                </label>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {profile && profile.loyalty_points > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setUsePoints(!usePoints)}
+                        className={`w-full p-4 rounded-2xl border transition-all flex items-center justify-between ${
+                          usePoints ? 'bg-primary/5 border-primary' : 'bg-white dark:bg-gray-950 border-gray-200 dark:border-gray-800'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${usePoints ? 'bg-primary text-white' : 'bg-amber-100 text-amber-600'}`}>
+                            <Coins className="w-5 h-5" />
+                          </div>
+                          <div className="text-left">
+                            <div className="text-[10px] font-black text-gray-400 uppercase">Loyalty Points</div>
+                            <div className="text-xs font-bold text-gray-900 dark:text-white">Use {profile.loyalty_points} pts</div>
+                          </div>
+                        </div>
+                        <span className="text-sm font-black text-primary">-{formatNaira(pointsValue)}</span>
+                      </button>
+                    )}
+                  </motion.div>
+                )}
+
+                {step === 3 && (
+                  <motion.div
+                    key="step3"
+                    initial={{ opacity: 0, x: -12 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: 12 }}
+                    className="space-y-6 py-2"
+                  >
+                    <div className="text-center space-y-2">
+                      <div className="inline-flex items-center justify-center w-16 h-16 bg-green-500/10 text-green-600 rounded-2xl border border-green-500/20">
+                        <Check className="w-8 h-8 stroke-[3]" />
+                      </div>
+                      <h3 className="text-2xl font-black text-gray-900 dark:text-white tracking-tight">
+                        Ready to Place Order
+                      </h3>
+                      <p className="text-xs text-gray-500 font-medium">
+                        Your order will be saved to our dashboard and WhatsApp will open with your pre-written summary.
+                      </p>
+                    </div>
+
+                    <div className="bg-gray-900 dark:bg-white p-6 rounded-3xl shadow-xl space-y-3">
+                      <span className="block text-[10px] font-black uppercase tracking-[0.25em] text-white/50 dark:text-gray-500">
+                        Total Payable
+                      </span>
+                      <span className="block text-3xl sm:text-4xl font-black text-white dark:text-gray-900 tracking-tight">
+                        {formatNaira(finalTotal)}
+                      </span>
+                      <div className="pt-2 border-t border-white/10 dark:border-gray-200 text-xs text-white/75 dark:text-gray-600 space-y-1">
+                        <div>Location: <strong className="text-white dark:text-gray-900">{shippingLocation}</strong></div>
+                        <div>Payment: <strong className="text-white dark:text-gray-900">{paymentMethodName}</strong></div>
+                        {paymentReference && (
+                          <div>Ref: <strong className="text-white dark:text-gray-900">{paymentReference}</strong></div>
+                        )}
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <div className="mt-8 flex gap-3">
+                {step > 1 && (
+                  <button
+                    type="button"
+                    aria-label="Go back to previous step"
+                    onClick={handleBack}
+                    className="h-14 w-14 bg-gray-100 dark:bg-gray-800 rounded-2xl flex items-center justify-center text-gray-900 dark:text-white border border-gray-300 dark:border-gray-700 hover:bg-gray-200 dark:hover:bg-gray-700 transition-all shrink-0"
+                  >
+                    <ArrowLeft className="w-5 h-5" aria-hidden="true" />
                   </button>
                 )}
-              </motion.div>
-            )}
-
-            {step === 3 && (
-              <motion.div
-                key="step3"
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 1.05 }}
-                className="space-y-10 py-6"
-              >
-                <div className="text-center space-y-4">
-                    <div className="inline-flex items-center justify-center w-24 h-24 bg-green-500/10 text-green-500 rounded-[40px] shadow-inner mb-2 border border-green-500/20">
-                        <Check className="w-10 h-10 stroke-[4]" />
-                    </div>
-                    <div>
-                       <h3 className="text-3xl font-black text-gray-900 dark:text-white uppercase tracking-tighter leading-none mb-2">Final Verification</h3>
-                       <p className="text-xs font-bold text-gray-400 uppercase tracking-[0.2em]">Transaction is ready for transmission</p>
-                    </div>
-                </div>
-
-                <div className="bg-gray-900 dark:bg-white p-10 rounded-[48px] shadow-2xl relative overflow-hidden group">
-                    <div className="absolute top-0 right-0 w-48 h-48 bg-primary/10 rounded-full -translate-y-1/2 translate-x-1/2 blur-2xl group-hover:bg-primary/20 transition-all duration-700" />
-                    <span className="block text-[11px] font-black uppercase tracking-[0.3em] text-white/40 dark:text-gray-400 mb-3">Total Payable Asset</span>
-                    <span className="text-5xl font-black text-white dark:text-gray-900 tracking-tighter leading-none">{formatNaira(finalTotal)}</span>
-                    <div className="mt-8 flex items-center gap-3">
-                       <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
-                       <span className="text-[10px] font-black text-white/60 dark:text-gray-400 uppercase tracking-widest">Authorized via Secure Direct Link</span>
-                    </div>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          <div className="mt-12 flex gap-5">
-            {step > 1 && (
-              <button
-                onClick={handleBack}
-                className="h-16 w-16 bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-[24px] flex items-center justify-center text-gray-900 dark:text-white transition-all hover:bg-white dark:hover:bg-black shadow-sm group active:scale-90"
-              >
-                <ArrowLeft className="w-6 h-6 group-hover:-translate-x-1 transition-transform" />
-              </button>
-            )}
-            <button
-              onClick={step === 3 ? handleSubmit : handleNext}
-              disabled={loading}
-              className="flex-1 h-16 bg-primary dark:bg-white text-white dark:text-gray-900 font-black rounded-[24px] flex items-center justify-center gap-4 transition-all hover:bg-primary/90 dark:hover:bg-primary dark:hover:text-white shadow-2xl shadow-primary/30 active:scale-95 disabled:opacity-50 group uppercase tracking-[0.3em] text-[11px]"
-            >
-              {loading ? (
-                'Synchronizing Flow...'
-              ) : step === 3 ? (
-                <>Finalize Order <ChevronRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" /></>
-              ) : (
-                <>Navigate Forward <ChevronRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" /></>
-              )}
-            </button>
-          </div>
+                <button
+                  type="button"
+                  onClick={step === 3 ? handleSubmit : handleNext}
+                  disabled={loading}
+                  className="flex-1 h-14 bg-primary text-primary-foreground font-black rounded-2xl flex items-center justify-center gap-2 transition-all hover:bg-primary/90 shadow-lg active:scale-95 disabled:opacity-50 uppercase tracking-wider text-xs"
+                >
+                  {loading ? (
+                    'Placing Order...'
+                  ) : step === 3 ? (
+                    <>Place Order <ChevronRight className="w-4 h-4" aria-hidden="true" /></>
+                  ) : (
+                    <>Continue <ChevronRight className="w-4 h-4" aria-hidden="true" /></>
+                  )}
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </DialogContent>
     </Dialog>

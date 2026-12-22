@@ -24,10 +24,16 @@ export function Layout() {
   }
 
   return (
-    <div className="flex flex-col min-h-screen bg-white dark:bg-gray-950 transition-colors duration-300">
+    <div className="flex flex-col min-h-screen bg-white dark:bg-gray-950 transition-colors duration-300 overflow-x-clip">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[1000] focus:px-4 focus:py-2.5 focus:rounded-xl focus:bg-primary focus:text-primary-foreground focus:font-bold focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       <FlashSaleBanner />
       <Navbar />
-      <main className="flex-1 pb-20 md:pb-0">
+      <main id="main-content" tabIndex={-1} className="flex-1 pb-24 md:pb-0 min-w-0 outline-none">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={location.pathname}

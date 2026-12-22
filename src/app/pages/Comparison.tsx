@@ -38,7 +38,7 @@ function DraggableHeader({ item, index, moveItem, removeItem, navigate }: Dragga
           ref(drop(node));
         }
       }}
-      className="p-8 min-w-[300px] relative group border-l border-gray-100 cursor-move bg-white hover:bg-gray-50 transition-colors"
+      className="p-4 sm:p-8 min-w-[200px] sm:min-w-[260px] md:min-w-[300px] relative group border-l border-gray-100 cursor-move bg-white hover:bg-gray-50 transition-colors"
     >
       <div className="absolute top-4 left-4 p-2 text-gray-300 opacity-0 group-hover:opacity-100 transition-opacity">
         <GripVertical className="w-4 h-4" />
@@ -68,8 +68,12 @@ export function Comparison() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    const saved = localStorage.getItem('lima_comparison');
-    if (saved) setItems(JSON.parse(saved));
+    try {
+      const saved = localStorage.getItem('lima_comparison');
+      if (saved) setItems(JSON.parse(saved));
+    } catch {
+      setItems([]);
+    }
   }, []);
 
   const removeItem = (id: string) => {
@@ -130,7 +134,7 @@ export function Comparison() {
             <table className="w-full text-left">
               <thead>
                 <tr className="border-b border-gray-100">
-                  <th className="p-8 w-64 bg-gray-50/50 font-black text-xs uppercase tracking-widest text-gray-400">Features</th>
+                  <th className="p-4 sm:p-8 w-36 sm:w-52 md:w-64 bg-gray-50/50 font-black text-xs uppercase tracking-widest text-gray-400">Features</th>
                   {items.map((item, index) => (
                     <DraggableHeader 
                       key={item.id} 
@@ -142,7 +146,7 @@ export function Comparison() {
                     />
                   ))}
                   {items.length < 4 && (
-                    <th className="p-8 border-l border-gray-100 bg-gray-50/20">
+                    <th className="p-4 sm:p-8 border-l border-gray-100 bg-gray-50/20">
                       <Link to="/shop" className="flex flex-col items-center justify-center space-y-3 opacity-50 hover:opacity-100 transition-opacity">
                         <div className="w-12 h-12 rounded-full border-2 border-dashed border-gray-300 flex items-center justify-center">
                           <Plus className="w-6 h-6 text-gray-400" />
@@ -156,9 +160,9 @@ export function Comparison() {
               <tbody>
                 {attributes.map((attr, idx) => (
                   <tr key={attr.label} className={idx % 2 === 0 ? 'bg-white' : 'bg-gray-50/30'}>
-                    <td className="p-8 font-bold text-sm text-gray-500 border-b border-gray-100">{attr.label}</td>
+                    <td className="p-4 sm:p-8 font-bold text-xs sm:text-sm text-gray-500 border-b border-gray-100">{attr.label}</td>
                     {items.map(item => (
-                      <td key={item.id} className="p-8 border-l border-b border-gray-100 text-sm font-semibold text-gray-900">
+                      <td key={item.id} className="p-4 sm:p-8 border-l border-b border-gray-100 text-xs sm:text-sm font-semibold text-gray-900">
                         {attr.format ? attr.format(item[attr.key]) : item[attr.key] || '—'}
                       </td>
                     ))}

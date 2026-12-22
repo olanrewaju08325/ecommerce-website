@@ -1,18 +1,21 @@
 import { useState, useEffect } from 'react';
-import { LayoutDashboard, Package, Plus, Settings as SettingsIcon, LogOut, Trash2, ShoppingBag, Edit, Mail, MessageSquare, Percent, TrendingUp, TrendingDown, DollarSign, Users, Eye, Image as ImageIcon, Zap, CheckCircle, AlertTriangle, Menu, X, Bell, Star, ChevronDown, RefreshCcw, Quote } from 'lucide-react';
+import { LayoutDashboard, Package, Plus, Settings as SettingsIcon, LogOut, Trash2, ShoppingBag, Edit, Mail, MessageSquare, Percent, TrendingUp, DollarSign, Users, Eye, Image as ImageIcon, Zap, CheckCircle, AlertTriangle, Menu, X, Bell, Star, ChevronDown, RefreshCcw, Quote, Truck, Sparkles, MessageCircle, LayoutTemplate, FileImage, RotateCcw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { fetchProducts, createProduct, deleteProduct, fetchAllOrders, updateOrderStatus, updateProduct, fetchSiteSettings, updateSiteSettings, fetchDiscountCodes, toggleDiscountCode, createDiscountCode, fetchNewsletterSubscribers, fetchContactMessages, markContactMessageRead, fetchRevenueData, uploadProductImage, uploadSiteAsset, createCategory, deleteCategory } from '../../lib/api';
+import { fetchProducts, createProduct, deleteProduct, fetchAllOrders, updateOrderStatus, updateOrderPaymentStatus, updateProduct, fetchSiteSettings, updateSiteSettings, fetchDiscountCodes, toggleDiscountCode, createDiscountCode, deleteDiscountCode, fetchNewsletterSubscribers, fetchContactMessages, markContactMessageRead, fetchRevenueData, uploadProductImage, uploadSiteAsset, createCategory, deleteCategory, getSignedReceiptUrl } from '../../lib/api';
 import { Product } from '../data/products';
 import { toast } from 'sonner';
 import { formatNaira } from '../../lib/utils';
 import { useSiteSettingsContext } from '../context/SiteSettingsContext';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, BarChart, Bar } from 'recharts';
+import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { format } from 'date-fns';
-import { supabase } from '../../lib/supabase';
+import { supabase, isUsingMockSupabase } from '../../lib/supabase';
 import { motion, AnimatePresence } from 'motion/react';
 import { Link } from 'react-router';
+import { AdminShippingPaymentPanel } from '../components/AdminShippingPaymentPanel';
+import { AdminLandingEditor } from '../components/AdminLandingEditor';
+import { safeImageSrc, getAccessibleForeground, sanitizeWhatsAppNumber } from '../../lib/security';
 
-type AdminView = 'dashboard' | 'add-product' | 'manage-products' | 'orders' | 'discounts' | 'newsletter' | 'messages' | 'settings' | 'branding' | 'categories' | 'customers';
+type AdminView = 'dashboard' | 'add-product' | 'manage-products' | 'orders' | 'discounts' | 'shipping-payment' | 'newsletter' | 'messages' | 'settings' | 'branding' | 'landing' | 'categories' | 'customers';
 
 export function AdminDashboard() {
   const { user, signOut } = useAuth();
@@ -32,18 +35,29 @@ export function AdminDashboard() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // Bulk selection (Flow 11)
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  // Receipt preview modal & landing save state
+  const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(null);
+  const [receiptPreviewOrderId, setReceiptPreviewOrderId] = useState<string | null>(null);
+  const [loadingReceiptId, setLoadingReceiptId] = useState<string | null>(null);
+  const [savingLanding, setSavingLanding] = useState(false);
 
-  // Real-time Order Subscription (Flow 10)
+  // Real-time Order & Product Subscription
   useEffect(() => {
     const channel = supabase
       .channel('admin-orders-realtime')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'orders' }, (payload) => {
         const newOrder = payload.new as any;
-        toast(`🛍️ New order received! #${newOrder.id?.slice(0, 8)}`, {
+        toast(`New order received! #${newOrder.id?.slice(0, 8)}`, {
           description: `₦${newOrder.total_amount?.toLocaleString()} — Status: ${newOrder.status}`,
           duration: 8000,
         });
         setOrders(prev => [newOrder, ...prev]);
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'products' }, (payload) => {
+        const deletedId = (payload.old as any)?.id;
+        if (deletedId) {
+          setProducts(prev => prev.filter(p => p.id !== deletedId));
+        }
       })
       .subscribe();
     return () => { supabase.removeChannel(channel); };
@@ -54,7 +68,7 @@ export function AdminDashboard() {
     try {
       setLoading(true);
       const [prodData, ordData, discData, subData, msgData, settsData, revData, catResult, profilesResult] = await Promise.all([
-        fetchProducts().catch(() => ({ data: [], count: 0 })),
+        fetchProducts({ limit: 200 }).catch(() => ({ data: [], count: 0 })),
         fetchAllOrders().catch(() => []),
         fetchDiscountCodes().catch(() => []),
         fetchNewsletterSubscribers().catch(() => []),
@@ -194,6 +208,16 @@ export function AdminDashboard() {
     }
   };
 
+  const handlePaymentStatus = async (id: string, paymentStatus: string) => {
+    try {
+      await updateOrderPaymentStatus(id, paymentStatus);
+      setOrders(orders.map(o => o.id === id ? { ...o, payment_status: paymentStatus } : o));
+      toast.success(paymentStatus === 'confirmed' ? "Manual payment confirmed!" : "Marked pending verification");
+    } catch {
+      toast.error("Failed to update payment status");
+    }
+  };
+
   const handleMarkRead = async (id: string) => {
     try {
       await markContactMessageRead(id);
@@ -211,8 +235,39 @@ export function AdminDashboard() {
       await Promise.all(promises);
       toast.success("Settings updated");
       await refreshSettings();
-    } catch {
-      toast.error("Error updating settings");
+    } catch (err: any) {
+      toast.error(err?.message || "Error updating settings");
+    }
+  };
+
+  const handleSaveBulkSettings = async (updates: Array<[string, string]>) => {
+    setSavingLanding(true);
+    try {
+      await Promise.all(updates.map(([k, v]) => updateSiteSettings(k, v)));
+      setSettings((prev: Record<string, string>) => {
+        const next = { ...prev };
+        updates.forEach(([k, v]) => { next[k] = v; });
+        return next;
+      });
+      await refreshSettings();
+      toast.success('Landing page updated live!');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save landing page changes');
+    } finally {
+      setSavingLanding(false);
+    }
+  };
+
+  const handleViewReceipt = async (orderId: string, receiptPath: string) => {
+    setLoadingReceiptId(orderId);
+    try {
+      const url = await getSignedReceiptUrl(receiptPath);
+      setReceiptPreviewUrl(url);
+      setReceiptPreviewOrderId(orderId);
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not load receipt image.');
+    } finally {
+      setLoadingReceiptId(null);
     }
   };
 
@@ -237,12 +292,14 @@ export function AdminDashboard() {
   const menuItems = [
     { id: 'dashboard' as AdminView, label: 'Analytics', icon: LayoutDashboard },
     { id: 'orders' as AdminView, label: 'Orders', icon: ShoppingBag },
+    { id: 'shipping-payment' as AdminView, label: 'Shipping & Pay', icon: Truck },
     { id: 'add-product' as AdminView, label: 'Product Lab', icon: Plus },
     { id: 'manage-products' as AdminView, label: 'Inventory', icon: Package },
     { id: 'discounts' as AdminView, label: 'Promotions', icon: Percent },
     { id: 'newsletter' as AdminView, label: 'Subscribers', icon: Mail },
     { id: 'messages' as AdminView, label: 'Support Hub', icon: MessageSquare },
     { id: 'branding' as AdminView, label: 'Branding', icon: ImageIcon },
+    { id: 'landing' as AdminView, label: 'Landing Page', icon: LayoutTemplate },
     { id: 'categories' as AdminView, label: 'Categories', icon: Menu },
     { id: 'customers' as AdminView, label: 'Customers', icon: Users },
     { id: 'settings' as AdminView, label: 'Core Config', icon: SettingsIcon }
@@ -381,50 +438,77 @@ export function AdminDashboard() {
                <div className="space-y-8">
                   <div className="bg-gray-950 dark:bg-black p-10 rounded-[48px] shadow-2xl relative overflow-hidden flex flex-col justify-between group h-full">
                      <div className="absolute top-0 right-0 w-64 h-64 bg-primary/20 rounded-full translate-x-1/2 -translate-y-1/2 blur-[100px] group-hover:bg-primary/30 transition-all duration-700"></div>
-                     <div className="relative z-10">
-                        <h3 className="text-[10px] uppercase font-black tracking-[0.3em] text-white/40 mb-8">Asset Liquidity</h3>
-                        <div className="space-y-8">
-                          <div>
-                            <div className="flex justify-between text-xs font-black mb-3 uppercase tracking-widest text-white/80">
-                               <span>Primary Stock</span>
-                               <span className="text-primary">{Math.floor(products.length * 0.72)} Units</span>
+                      <div className="relative z-10">
+                        <h3 className="text-[10px] uppercase font-black tracking-[0.3em] text-gray-300 mb-8">Inventory Health</h3>
+                        {(() => {
+                          const total = Math.max(products.length, 1);
+                          const healthyCount = products.filter(p => (p.stock_quantity || 0) > 5).length;
+                          const lowCount = products.filter(p => (p.stock_quantity || 0) > 0 && (p.stock_quantity || 0) <= 5).length;
+                          const outCount = products.filter(p => (p.stock_quantity || 0) <= 0).length;
+                          const criticalCount = lowCount + outCount;
+                          const healthyPct = Math.round((healthyCount / total) * 100);
+                          const criticalPct = Math.min(100, Math.round((criticalCount / total) * 100));
+                          return (
+                            <div className="space-y-8">
+                              <div>
+                                <div className="flex justify-between text-xs font-black mb-3 uppercase tracking-widest text-gray-200">
+                                  <span>In Stock (&gt;5)</span>
+                                  <span className="text-emerald-300">{healthyCount} Products</span>
+                                </div>
+                                <div className="h-2 w-full bg-white/10 rounded-full overflow-hidden">
+                                  <motion.div
+                                    initial={{ width: 0 }}
+                                    animate={{ width: `${healthyPct}%` }}
+                                    transition={{ duration: 1.2, ease: 'easeOut' }}
+                                    className="h-full bg-emerald-400 rounded-full"
+                                  />
+                                </div>
+                              </div>
+                              <div>
+                                <div className="flex justify-between text-xs font-black mb-3 uppercase tracking-widest text-gray-200">
+                                  <span>Low / Out of Stock</span>
+                                  <span className="text-amber-300">{lowCount} Low · {outCount} Out</span>
+                                </div>
+                                <div className="h-2 w-full bg-white/10 rounded-full overflow-hidden">
+                                  <motion.div
+                                    initial={{ width: 0 }}
+                                    animate={{ width: `${criticalPct}%` }}
+                                    transition={{ duration: 1.2, ease: 'easeOut', delay: 0.15 }}
+                                    className="h-full bg-amber-400 rounded-full"
+                                  />
+                                </div>
+                              </div>
                             </div>
-                            <div className="h-2 w-full bg-white/5 rounded-full overflow-hidden">
-                               <motion.div 
-                                 initial={{ width: 0 }}
-                                 animate={{ width: '72%' }}
-                                 transition={{ duration: 1.5, ease: 'easeOut' }}
-                                 className="h-full bg-primary rounded-full" 
-                               />
-                            </div>
-                          </div>
-                          <div>
-                             <div className="flex justify-between text-xs font-black mb-3 uppercase tracking-widest text-white/50">
-                                <span>Risk Assessment</span>
-                                <span className="text-rose-500">{products.filter(p => (p.stock_quantity || 0) < 5).length} Critical</span>
-                             </div>
-                             <div className="h-2 w-full bg-white/5 rounded-full overflow-hidden">
-                                <motion.div 
-                                  initial={{ width: 0 }}
-                                  animate={{ width: '15%' }}
-                                  transition={{ duration: 1.5, ease: 'easeOut', delay: 0.2 }}
-                                  className="h-full bg-rose-500 rounded-full" 
-                                />
-                             </div>
-                          </div>
-                        </div>
-                     </div>
-                     <div className="relative z-10 pt-10">
-                        <div className="flex items-center gap-4 p-5 bg-white/5 dark:bg-white/5 rounded-[28px] border border-white/5">
-                           <div className="w-12 h-12 bg-white/10 rounded-2xl flex items-center justify-center">
-                              <Bell className="w-5 h-5 text-amber-400" />
-                           </div>
-                           <div>
-                              <p className="text-[10px] font-black text-white uppercase tracking-widest">Stock Alert</p>
-                              <p className="text-[9px] text-white/40 font-medium leading-relaxed italic">Automatic SKU replenishment recommended for 4 categories.</p>
-                           </div>
-                        </div>
-                     </div>
+                          );
+                        })()}
+                      </div>
+                      <div className="relative z-10 pt-10">
+                        {(() => {
+                          const lowOrOut = products.filter(p => (p.stock_quantity || 0) <= 5);
+                          const affectedCats = Array.from(new Set(lowOrOut.map(p => p.category))).slice(0, 3);
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => setActiveView('manage-products')}
+                              className="w-full text-left flex items-center gap-4 p-5 bg-white/10 hover:bg-white/15 rounded-[28px] border border-white/10 transition-colors"
+                            >
+                              <div className="w-12 h-12 shrink-0 bg-amber-500/20 rounded-2xl flex items-center justify-center">
+                                <Bell className="w-5 h-5 text-amber-300" />
+                              </div>
+                              <div>
+                                <p className="text-[10px] font-black text-white uppercase tracking-widest">
+                                  {lowOrOut.length > 0 ? `Stock Alert (${lowOrOut.length})` : 'All Stock Healthy'}
+                                </p>
+                                <p className="text-xs text-gray-200 font-medium leading-relaxed">
+                                  {lowOrOut.length > 0
+                                    ? `Restock recommended${affectedCats.length ? ` in: ${affectedCats.join(', ')}` : ''}. Click to view.`
+                                    : 'Every product currently has more than 5 units available.'}
+                                </p>
+                              </div>
+                            </button>
+                          );
+                        })()}
+                      </div>
                   </div>
                </div>
             </div>
@@ -521,29 +605,80 @@ export function AdminDashboard() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-50 dark:divide-gray-900">
-                    {orders.map(ord => (
+                    {orders.map(ord => {
+                      const buyerPhone = sanitizeWhatsAppNumber(ord.customer_phone);
+                      const waLink = buyerPhone
+                        ? `https://wa.me/${buyerPhone}?text=${encodeURIComponent(`Hello ${ord.customer_name || ''}, regarding your Lima Essential order #${ord.id.slice(0, 8).toUpperCase()} (${formatNaira(ord.total_amount)}):`)}`
+                        : null;
+                      const isConfirmed = ord.payment_status === 'confirmed';
+                      return (
                       <tr key={ord.id} className="hover:bg-gray-50/30 dark:hover:bg-gray-900/30 transition-colors group">
-                        <td className="p-8">
+                        <td className="p-6 sm:p-8">
                            <div className="flex items-center gap-3">
-                              <div className="w-10 h-10 rounded-xl bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-[10px] font-black text-gray-400">#</div>
+                              <div className="w-10 h-10 rounded-xl bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-[10px] font-black text-gray-600 dark:text-gray-300">#</div>
                               <div>
                                  <div className="text-sm font-black text-gray-900 dark:text-white mb-0.5">ORD-{ord.id.slice(0, 8).toUpperCase()}</div>
-                                 <div className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">{format(new Date(ord.created_at), 'MMM dd, HH:mm')}</div>
+                                 <div className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">{format(new Date(ord.created_at), 'MMM dd, HH:mm')}</div>
+                                 {ord.shipping_location && (
+                                   <div className="text-[10px] font-bold text-primary dark:text-blue-400 mt-0.5">{ord.shipping_location}</div>
+                                 )}
                               </div>
                            </div>
                         </td>
-                        <td className="p-8">
+                        <td className="p-6 sm:p-8">
                           <div className="text-lg font-black text-gray-900 dark:text-white tracking-tighter">{formatNaira(ord.total_amount)}</div>
-                          <div className="text-[9px] font-black text-emerald-500 uppercase tracking-widest">Verified Digital Payment</div>
+                          <div className="text-[10px] font-bold text-gray-600 dark:text-gray-400 mt-0.5">{ord.payment_method || 'Manual Bank Transfer'}</div>
+                          {ord.payment_reference && (
+                            <div className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold mt-0.5">Ref: {ord.payment_reference}</div>
+                          )}
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handlePaymentStatus(ord.id, isConfirmed ? 'pending_verification' : 'confirmed')}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider transition-all ${
+                                isConfirmed
+                                  ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200 dark:bg-emerald-900/40 dark:text-emerald-200'
+                                  : 'bg-amber-100 text-amber-800 hover:bg-amber-200 dark:bg-amber-900/40 dark:text-amber-200'
+                              }`}
+                            >
+                              <CheckCircle className="w-3 h-3" />
+                              {isConfirmed ? 'Payment Confirmed' : 'Confirm Payment'}
+                            </button>
+                            {ord.payment_receipt_url && (
+                              <button
+                                type="button"
+                                onClick={() => handleViewReceipt(ord.id, ord.payment_receipt_url)}
+                                disabled={loadingReceiptId === ord.id}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider bg-blue-100 text-blue-800 hover:bg-blue-200 dark:bg-blue-900/40 dark:text-blue-200 transition-all disabled:opacity-60"
+                              >
+                                <FileImage className="w-3 h-3" />
+                                {loadingReceiptId === ord.id ? 'Loading...' : 'View Receipt'}
+                              </button>
+                            )}
+                          </div>
                         </td>
-                        <td className="p-8">
-                           <div className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-0.5">{ord.customer_name || 'Anonymous Lover'}</div>
-                           <div className="text-[10px] font-medium text-gray-400">{ord.email || 'N/A'}</div>
+                        <td className="p-6 sm:p-8">
+                           <div className="text-sm font-bold text-gray-800 dark:text-gray-200 mb-0.5">{ord.customer_name || 'Customer'}</div>
+                           <div className="text-[11px] font-medium text-gray-600 dark:text-gray-400">{ord.customer_phone || ord.email || 'No phone'}</div>
+                           {ord.delivery_address && (
+                             <div className="text-[10px] text-gray-500 dark:text-gray-400 max-w-[200px] truncate mt-0.5">{ord.delivery_address}</div>
+                           )}
+                           {waLink && (
+                             <a
+                               href={waLink}
+                               target="_blank"
+                               rel="noopener noreferrer"
+                               className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
+                             >
+                               <MessageCircle className="w-3 h-3" /> Chat Buyer
+                             </a>
+                           )}
                         </td>
-                        <td className="p-8">
+                        <td className="p-6 sm:p-8">
                            <div className="relative inline-block w-full max-w-[160px]">
-                            <select 
-                              className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-[18px] text-[10px] font-black uppercase tracking-widest p-3 pr-8 appearance-none focus:ring-4 focus:ring-primary/5 outline-none text-gray-600 dark:text-gray-400"
+                            <select
+                              aria-label={`Order status for ${ord.id.slice(0, 8)}`}
+                              className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-[18px] text-[10px] font-black uppercase tracking-widest p-3 pr-8 appearance-none focus:ring-4 focus:ring-primary/10 outline-none text-gray-800 dark:text-gray-200"
                               value={ord.status || 'pending'}
                               onChange={(e) => handleOrderStatus(ord.id, e.target.value)}
                             >
@@ -559,7 +694,8 @@ export function AdminDashboard() {
                            </div>
                         </td>
                       </tr>
-                    ))}
+                    );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -618,10 +754,10 @@ export function AdminDashboard() {
                      <div className="aspect-square bg-gray-50 dark:bg-gray-900 rounded-[32px] border border-dashed border-gray-200 dark:border-gray-800 flex flex-col items-center justify-center p-6 relative overflow-hidden transition-all group-hover:bg-gray-100/50 dark:group-hover:bg-gray-900/80">
                         {newProduct.image_url ? (
                           <>
-                            <img src={newProduct.image_url} alt="" className="w-full h-full object-contain mb-2 drop-shadow-2xl" />
-                            <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2">
-                               <div className="w-12 h-12 bg-white rounded-full flex items-center justify-center text-primary"><RefreshCcw className="w-6 h-6" /></div>
-                               <label className="cursor-pointer text-[10px] font-black text-white uppercase tracking-widest">Update Asset</label>
+                            <img src={safeImageSrc(newProduct.image_url)} alt="Product preview" className="w-full h-full object-contain mb-2 drop-shadow-2xl" />
+                            <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2">
+                               <div className="w-12 h-12 bg-white rounded-full flex items-center justify-center text-gray-900"><RefreshCcw className="w-6 h-6" /></div>
+                               <span className="text-[10px] font-black text-white uppercase tracking-widest">Update Asset</span>
                             </div>
                           </>
                         ) : (
@@ -645,8 +781,13 @@ export function AdminDashboard() {
                         <label className="block text-[10px] font-black uppercase tracking-[0.2em] text-gray-400 dark:text-gray-600 mb-3 ml-1">Cluster Category</label>
                         <div className="relative">
                           <select value={newProduct.category} onChange={(e) => setNewProduct({ ...newProduct, category: e.target.value })} className="w-full px-6 py-5 bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-[24px] font-black text-[12px] uppercase tracking-widest outline-none appearance-none text-gray-900 dark:text-white">
-                            <option>Electronics</option><option>Wearables</option><option>Home & Kitchen</option>
-                            <option>Sports</option><option>Accessories</option><option>Home & Office</option><option>Stationery</option>
+                            {categories.length > 0 ? (
+                              categories.map((cat) => (
+                                <option key={cat.id} value={cat.name}>{cat.name}</option>
+                              ))
+                            ) : (
+                              <option value={newProduct.category || 'General'}>{newProduct.category || 'General'}</option>
+                            )}
                           </select>
                           <ChevronDown className="absolute right-6 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
                         </div>
@@ -686,7 +827,7 @@ export function AdminDashboard() {
                      </div>
                   </div>
 
-                  <button type="submit" className="w-full py-6 bg-gray-900 dark:bg-white text-white dark:text-gray-900 hover:bg-primary dark:hover:bg-primary dark:hover:text-white font-black rounded-[32px] transition-all shadow-2xl hover:shadow-primary/30 uppercase tracking-[0.2em] text-sm active:scale-95">
+                  <button type="submit" className="w-full py-6 bg-primary text-primary-foreground hover:bg-primary/90 font-black rounded-[32px] transition-all shadow-2xl hover:shadow-primary/30 uppercase tracking-[0.2em] text-sm active:scale-95">
                      {editingId ? 'Push Live Update' : 'Initialize SKU Vector'}
                   </button>
                </div>
@@ -711,7 +852,7 @@ export function AdminDashboard() {
                     <button onClick={() => setSelectedProductIds([])} className="text-[10px] font-black text-rose-400 uppercase tracking-widest hover:underline">Clear</button>
                   </div>
                 )}
-                <button onClick={() => setActiveView('add-product')} className="h-14 px-8 bg-primary text-white rounded-3xl text-[10px] font-black uppercase tracking-widest shadow-xl flex items-center gap-3 active:scale-95"><Plus className="w-5 h-5" /> New Asset</button>
+                <button onClick={() => setActiveView('add-product')} className="h-14 px-8 bg-primary text-primary-foreground hover:bg-primary/90 rounded-3xl text-[10px] font-black uppercase tracking-widest shadow-xl flex items-center gap-3 active:scale-95"><Plus className="w-5 h-5" /> New Asset</button>
               </div>
             </div>
             
@@ -745,33 +886,79 @@ export function AdminDashboard() {
                       <td className="p-8">
                         <div className="flex items-center space-x-6">
                            <div className="relative">
-                              <img src={product.image_url} alt="" className="w-20 h-20 rounded-[28px] object-cover bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-800 transition-all group-hover:scale-105" />
+                              <img src={safeImageSrc(product.image_url)} alt={product.name} className="w-20 h-20 rounded-[28px] object-cover bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-800 transition-all group-hover:scale-105" />
                               {product.is_flash_sale && <div className="absolute -top-2 -right-2 w-6 h-6 bg-rose-500 rounded-full flex items-center justify-center border-2 border-white dark:border-gray-950"><Zap className="w-3 h-3 text-white fill-current" /></div>}
                            </div>
                            <div className="space-y-1">
                               <span className="font-black text-gray-900 dark:text-white block tracking-tighter text-lg leading-none">{product.name}</span>
                               <div className="flex items-center gap-3">
-                                 <span className="text-[9px] font-black text-primary underline underline-offset-4 uppercase tracking-[0.2em]">{product.category}</span>
+                                 <span className="text-[9px] font-black text-primary dark:text-blue-400 underline underline-offset-4 uppercase tracking-[0.2em]">{product.category}</span>
                                  <span className="w-1 h-1 bg-gray-300 dark:bg-gray-700 rounded-full"></span>
-                                 <span className="text-[9px] font-bold text-gray-400 uppercase tracking-widest">{product.tags?.slice(0, 2).join(' • ')}</span>
+                                 <span className="text-[9px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">{product.tags?.slice(0, 2).join(' • ')}</span>
                               </div>
                            </div>
                         </div>
                       </td>
                       <td className="p-8">
                          <div className="text-xl font-black text-gray-900 dark:text-white tracking-tighter mb-1">{formatNaira(product.price)}</div>
-                         {product.sale_price && <div className="text-[10px] font-black text-rose-500 uppercase tracking-widest">Active Flash: {formatNaira(product.sale_price)}</div>}
+                         {product.sale_price && <div className="text-[10px] font-black text-rose-600 dark:text-rose-400 uppercase tracking-widest">Active Flash: {formatNaira(product.sale_price)}</div>}
                       </td>
                       <td className="p-8">
-                        <div className={`inline-flex items-center gap-3 px-4 py-2 rounded-full text-[10px] font-black uppercase tracking-widest border ${product.stock_quantity > 0 ? 'bg-green-500/5 border-green-500/10 text-green-600' : 'bg-rose-500/5 border-rose-500/10 text-rose-600'}`}>
-                           <div className={`w-2 h-2 rounded-full ${product.stock_quantity > 0 ? 'bg-green-600 shadow-[0_0_8px_rgba(22,163,74,0.4)] animate-pulse' : 'bg-rose-600'}`}></div>
-                           {product.stock_quantity > 0 ? `${product.stock_quantity} Reserved` : 'Sold Out'}
-                        </div>
+                        {(() => {
+                          const qty = product.stock_quantity ?? 0;
+                          if (qty <= 0) {
+                            return (
+                              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-[10px] font-black uppercase tracking-widest border bg-rose-50 border-rose-200 text-rose-800 dark:bg-rose-950/60 dark:border-rose-800 dark:text-rose-200">
+                                <div className="w-2 h-2 rounded-full bg-rose-600" />
+                                Sold Out
+                              </div>
+                            );
+                          }
+                          if (qty <= 5) {
+                            return (
+                              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-[10px] font-black uppercase tracking-widest border bg-amber-50 border-amber-300 text-amber-900 dark:bg-amber-950/60 dark:border-amber-700 dark:text-amber-200">
+                                <AlertTriangle className="w-3.5 h-3.5" />
+                                Low Stock: {qty} left
+                              </div>
+                            );
+                          }
+                          return (
+                            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-[10px] font-black uppercase tracking-widest border bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/60 dark:border-emerald-800 dark:text-emerald-200">
+                              <div className="w-2 h-2 rounded-full bg-emerald-600" />
+                              In Stock: {qty}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="p-8 text-right">
-                        <div className="flex items-center justify-end gap-3 opacity-0 group-hover:opacity-100 transform translate-x-4 group-hover:translate-x-0 transition-all duration-500">
-                            <button onClick={() => handleEditProductClick(product)} className="w-12 h-12 flex items-center justify-center text-gray-400 hover:text-primary hover:bg-primary/5 rounded-2xl transition-all border border-transparent hover:border-primary/10"><Edit className="w-5 h-5" /></button>
-                            <button onClick={() => { if(confirm('Permanently purge this SKU asset?')) { deleteProduct(product.id).then(() => { toast.success('SKU Purged'); loadData() }) } }} className="w-12 h-12 flex items-center justify-center text-gray-400 hover:text-rose-500 hover:bg-rose-500/5 rounded-2xl transition-all border border-transparent hover:border-rose-500/10"><Trash2 className="w-5 h-5" /></button>
+                        <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              aria-label={`Edit ${product.name}`}
+                              onClick={() => handleEditProductClick(product)}
+                              className="w-11 h-11 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:text-primary hover:bg-primary/10 rounded-2xl transition-all border border-gray-200 dark:border-gray-700"
+                            >
+                              <Edit className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Delete ${product.name}`}
+                              onClick={() => {
+                                if (confirm(`Permanently delete "${product.name}"?`)) {
+                                  deleteProduct(product.id)
+                                    .then(() => {
+                                      setProducts(prev => prev.filter(p => p.id !== product.id));
+                                      toast.success('Product deleted');
+                                    })
+                                    .catch((err: any) => {
+                                      toast.error(err?.message || 'Delete failed. Please check your permissions or connection.');
+                                    });
+                                }
+                              }}
+                              className="w-11 h-11 flex items-center justify-center text-rose-600 dark:text-rose-400 hover:text-white hover:bg-rose-600 rounded-2xl transition-all border border-rose-200 dark:border-rose-800"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
                         </div>
                       </td>
                     </tr>
@@ -796,40 +983,40 @@ export function AdminDashboard() {
                   {!m.is_read && <div className="absolute top-0 right-0 w-24 h-24 bg-primary/5 rounded-full -translate-y-1/2 translate-x-1/2"></div>}
                   <div className="flex justify-between items-start mb-10 relative z-10">
                     <div className="flex items-center gap-6">
-                       <div className="w-20 h-20 bg-gray-50 dark:bg-gray-900 rounded-[28px] border border-gray-100 dark:border-gray-800 flex items-center justify-center text-gray-300 font-black text-4xl group-hover:scale-105 transition-transform">
+                       <div className="w-20 h-20 bg-gray-100 dark:bg-gray-800 rounded-[28px] border border-gray-200 dark:border-gray-700 flex items-center justify-center text-gray-600 dark:text-gray-200 font-black text-4xl group-hover:scale-105 transition-transform">
                           {m.name.charAt(0)}
                        </div>
                        <div>
                          <h3 className="font-black text-xl text-gray-900 dark:text-white tracking-tight leading-none mb-2">{m.name}</h3>
-                         <div className="text-sm font-black text-primary underline underline-offset-4 flex items-center gap-2">
+                         <div className="text-sm font-black text-primary dark:text-blue-400 underline underline-offset-4 flex items-center gap-2">
                              <Mail className="w-4 h-4" />
                              {m.email}
                          </div>
                        </div>
                     </div>
                     {!m.is_read && (
-                       <button onClick={() => handleMarkRead(m.id)} className="px-8 py-4 bg-gray-900 dark:bg-primary text-white text-[10px] font-black uppercase tracking-[0.2em] rounded-full hover:bg-primary dark:hover:bg-white dark:hover:text-gray-900 transition-all shadow-2xl active:scale-95">
-                          Terminate Inquiry
+                       <button onClick={() => handleMarkRead(m.id)} className="px-8 py-4 bg-primary text-primary-foreground text-[10px] font-black uppercase tracking-[0.2em] rounded-full hover:bg-primary/90 transition-all shadow-2xl active:scale-95">
+                          Mark as Read
                        </button>
                     )}
                   </div>
-                  <div className="bg-gray-50/50 dark:bg-gray-900/50 p-10 rounded-[32px] border border-gray-50 dark:border-gray-800 text-lg font-medium text-gray-700 dark:text-gray-300 leading-relaxed italic relative z-10">
-                     <Quote className="w-10 h-10 text-gray-100 dark:text-gray-800 absolute -top-4 -left-4 -z-10" />
+                  <div className="bg-gray-50 dark:bg-gray-900 p-10 rounded-[32px] border border-gray-200 dark:border-gray-800 text-lg font-medium text-gray-800 dark:text-gray-200 leading-relaxed italic relative z-10">
+                     <Quote className="w-10 h-10 text-gray-200 dark:text-gray-700 absolute -top-4 -left-4 -z-10" />
                      "{m.message}"
                   </div>
-                   <div className="mt-10 flex justify-between items-center text-[10px] font-black text-gray-400 dark:text-gray-600 uppercase tracking-[0.2em] border-t border-gray-50 dark:border-gray-900 pt-8">
+                   <div className="mt-10 flex justify-between items-center text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase tracking-[0.2em] border-t border-gray-100 dark:border-gray-800 pt-8">
                       <span>Access Node: {m.id.slice(0, 12)}</span>
                       <span className="flex items-center gap-2">
-                         <div className="w-1.5 h-1.5 bg-gray-200 dark:bg-gray-800 rounded-full"></div>
+                         <div className="w-1.5 h-1.5 bg-gray-400 dark:bg-gray-600 rounded-full"></div>
                          Received {format(new Date(m.created_at), 'PPP')}
                       </span>
                    </div>
                 </div>
               ))}
               {messages.length === 0 && (
-                <div className="p-32 text-center bg-white dark:bg-gray-950 rounded-[60px] border-4 border-dashed border-gray-50 dark:border-gray-900">
-                   <div className="w-20 h-20 bg-gray-50 dark:bg-gray-900 rounded-full flex items-center justify-center mx-auto mb-8"><CheckCircle className="w-10 h-10 text-gray-200" /></div>
-                   <p className="text-xs font-black uppercase tracking-[0.4em] text-gray-300 dark:text-gray-700 italic">Static Channel: 0 Pending Inquiries</p>
+                <div className="p-32 text-center bg-white dark:bg-gray-950 rounded-[60px] border-2 border-dashed border-gray-200 dark:border-gray-800">
+                   <div className="w-20 h-20 bg-gray-100 dark:bg-gray-900 rounded-full flex items-center justify-center mx-auto mb-8"><CheckCircle className="w-10 h-10 text-emerald-500" /></div>
+                   <p className="text-xs font-black uppercase tracking-[0.3em] text-gray-500 dark:text-gray-400">No pending inquiries</p>
                 </div>
               )}
             </div>
@@ -857,7 +1044,7 @@ export function AdminDashboard() {
                       </div>
                       <input 
                         type="text" 
-                        className="w-full border border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 focus:bg-white dark:focus:bg-black focus:ring-8 focus:ring-primary/5 transition-all rounded-[24px] px-8 py-5 text-sm font-black text-gray-900 dark:text-white outline-none placeholder:text-gray-300 dark:placeholder:text-gray-700 shadow-inner" 
+                        className="w-full border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 focus:bg-white dark:focus:bg-black focus:ring-8 focus:ring-primary/10 transition-all rounded-[24px] px-8 py-5 text-sm font-black text-gray-900 dark:text-white outline-none placeholder:text-gray-500 dark:placeholder:text-gray-400 shadow-inner" 
                         value={settings[key]} 
                         onChange={(e) => setSettings({...settings, [key]: e.target.value})} 
                       />
@@ -865,9 +1052,8 @@ export function AdminDashboard() {
                   ))}
                 </div>
                 <div className="pt-8 space-y-6">
-                  <button type="submit" className="w-full bg-gray-900 dark:bg-white text-white dark:text-gray-900 py-7 rounded-[32px] font-black uppercase tracking-[0.4em] text-xs hover:bg-primary dark:hover:bg-primary dark:hover:text-white transition-all shadow-2xl active:scale-[0.98] relative group overflow-hidden">
-                     <span className="relative z-10">Deploy Global State Update</span>
-                     <div className="absolute inset-0 bg-primary/20 translate-y-full group-hover:translate-y-0 transition-transform duration-500"></div>
+                  <button type="submit" className="w-full bg-primary text-primary-foreground py-7 rounded-[32px] font-black uppercase tracking-[0.3em] text-xs hover:bg-primary/90 transition-all shadow-2xl active:scale-[0.98]">
+                     Save All Settings
                   </button>
                   <div className="flex items-center justify-center gap-3 p-4 bg-amber-50 dark:bg-amber-900/10 rounded-2xl border border-amber-100 dark:border-amber-900/20">
                      <AlertTriangle className="w-4 h-4 text-amber-500" />
@@ -880,14 +1066,115 @@ export function AdminDashboard() {
         );
       }
 
+      case 'shipping-payment': {
+        return <AdminShippingPaymentPanel />;
+      }
+
       case 'discounts': {
         return (
           <div className="max-w-6xl space-y-12 animate-in fade-in slide-in-from-right-4 duration-700">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
                <div>
                   <h1 className="text-4xl font-black text-gray-900 dark:text-white tracking-tighter uppercase">Promotion Engine</h1>
-                  <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mt-1">Lifecycle control for discount vectors</p>
+                  <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mt-1">Seasonal campaigns (New Year, End of Year, etc.) & discount codes</p>
                </div>
+            </div>
+
+            {/* Editable Seasonal Campaign Banner Editor */}
+            <div className="bg-white dark:bg-gray-950 p-6 sm:p-10 rounded-[40px] border border-gray-100 dark:border-gray-800 shadow-sm space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-100 dark:border-gray-800 pb-5">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
+                    <Sparkles className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-black text-gray-900 dark:text-white uppercase tracking-tight">Seasonal Sale Campaign</h3>
+                    <p className="text-xs text-gray-500">Show any seasonal promotion (e.g. New Year Sale, End of Year Sale) across the top banner & /promotions page.</p>
+                  </div>
+                </div>
+                <label className="inline-flex items-center gap-3 cursor-pointer shrink-0">
+                  <span className="text-xs font-black uppercase tracking-wider text-gray-600 dark:text-gray-300">
+                    {settings.promo_enabled === 'true' ? 'Live' : 'Off'}
+                  </span>
+                  <input
+                    type="checkbox"
+                    className="sr-only peer"
+                    checked={settings.promo_enabled === 'true'}
+                    onChange={(e) => setSettings({ ...settings, promo_enabled: e.target.checked ? 'true' : 'false' })}
+                  />
+                  <div className="w-12 h-6 bg-gray-200 dark:bg-gray-800 rounded-full relative peer-checked:bg-primary transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-5 after:h-5 after:bg-white after:rounded-full after:transition-all peer-checked:after:translate-x-6" />
+                </label>
+              </div>
+
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1.5">Badge Label</label>
+                  <input
+                    type="text"
+                    value={settings.promo_badge || ''}
+                    onChange={(e) => setSettings({ ...settings, promo_badge: e.target.value })}
+                    placeholder="New Year Sale"
+                    className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl text-sm font-semibold outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1.5">Headline Line 1</label>
+                  <input
+                    type="text"
+                    value={settings.promo_title || ''}
+                    onChange={(e) => setSettings({ ...settings, promo_title: e.target.value })}
+                    placeholder="NEW YEAR"
+                    className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl text-sm font-semibold outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1.5">Highlight Word</label>
+                  <input
+                    type="text"
+                    value={settings.promo_highlight || ''}
+                    onChange={(e) => setSettings({ ...settings, promo_highlight: e.target.value })}
+                    placeholder="MEGA SALE"
+                    className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl text-sm font-semibold outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1.5">Top Banner Message</label>
+                  <input
+                    type="text"
+                    value={settings.promo_banner_text || ''}
+                    onChange={(e) => setSettings({ ...settings, promo_banner_text: e.target.value })}
+                    placeholder="New Year Sale is live — shop seasonal deals now!"
+                    className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl text-sm font-semibold outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1.5">End Date (Optional)</label>
+                  <input
+                    type="datetime-local"
+                    value={settings.promo_ends_at || ''}
+                    onChange={(e) => setSettings({ ...settings, promo_ends_at: e.target.value })}
+                    className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl text-sm font-semibold outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <label className="text-[10px] font-black uppercase tracking-widest text-gray-500 block mb-1.5">Campaign Description</label>
+                  <input
+                    type="text"
+                    value={settings.promo_subtitle || ''}
+                    onChange={(e) => setSettings({ ...settings, promo_subtitle: e.target.value })}
+                    placeholder="Celebrate the new year with special discounts on everyday essentials!"
+                    className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl text-sm font-semibold outline-none"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleSettingsUpdate}
+                className="px-8 py-3.5 bg-primary text-primary-foreground rounded-2xl font-black uppercase text-xs tracking-widest hover:bg-primary/90 transition-all shadow-lg shadow-primary/20"
+              >
+                Save Campaign Live
+              </button>
             </div>
             
             <div className="grid lg:grid-cols-3 gap-10">
@@ -935,7 +1222,7 @@ export function AdminDashboard() {
                               <input name="min_purchase" type="number" className="w-full px-6 py-4 bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl font-black text-gray-900 dark:text-white outline-none" placeholder="2000" />
                            </div>
                         </div>
-                        <button type="submit" className="w-full py-5 bg-gray-900 dark:bg-white text-white dark:text-gray-900 font-black uppercase text-[10px] tracking-widest rounded-3xl hover:bg-primary dark:hover:bg-primary dark:hover:text-white transition-all shadow-xl active:scale-95">Deploy Promo</button>
+                        <button type="submit" className="w-full py-5 bg-primary text-primary-foreground font-black uppercase text-[10px] tracking-widest rounded-3xl hover:bg-primary/90 transition-all shadow-xl active:scale-95">Deploy Promo</button>
                      </form>
                   </div>
                </div>
@@ -970,20 +1257,29 @@ export function AdminDashboard() {
                                     }} />
                                     <div className="w-11 h-6 bg-gray-200 dark:bg-gray-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
                                  </label>
-                                 <button onClick={async () => {
-                                    if (confirm('Purge promo vector?')) {
-                                       const { deleteDiscountCode } = await import('../../lib/api');
-                                       await deleteDiscountCode(disc.id);
-                                       loadData();
-                                    }
-                                 }} className="w-10 h-10 bg-rose-500/10 text-rose-500 hover:bg-rose-500 hover:text-white rounded-xl flex items-center justify-center transition-all opacity-0 group-hover:opacity-100">
+                                 <button
+                                   type="button"
+                                   aria-label={`Delete discount code ${disc.code}`}
+                                   onClick={async () => {
+                                     if (confirm(`Delete discount code "${disc.code}"?`)) {
+                                       try {
+                                         await deleteDiscountCode(disc.id);
+                                         toast.success('Discount code deleted');
+                                         loadData();
+                                       } catch (err: any) {
+                                         toast.error(err?.message || 'Failed to delete discount code');
+                                       }
+                                     }
+                                   }}
+                                   className="w-10 h-10 bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-600 hover:text-white rounded-xl flex items-center justify-center transition-all"
+                                 >
                                     <Trash2 className="w-4 h-4" />
                                  </button>
                               </div>
                            </div>
                         ))}
                         {discounts.length === 0 && (
-                           <div className="py-20 text-center text-gray-300 font-black uppercase tracking-[0.4em] italic opacity-50">Empty Promotion Archive</div>
+                           <div className="py-20 text-center text-gray-500 dark:text-gray-400 font-black uppercase tracking-[0.2em] text-xs">No discount codes yet</div>
                         )}
                      </div>
                   </div>
@@ -1034,9 +1330,7 @@ export function AdminDashboard() {
                             </div>
                          </td>
                          <td className="p-8 text-right">
-                            <button className="w-10 h-10 bg-rose-500/10 text-rose-500 hover:bg-rose-500 hover:text-white rounded-xl flex items-center justify-center transition-all opacity-0 group-hover:opacity-100">
-                               <Trash2 className="w-4 h-4" />
-                            </button>
+                            <span className="inline-flex items-center px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">Active</span>
                          </td>
                        </tr>
                      ))}
@@ -1044,8 +1338,8 @@ export function AdminDashboard() {
                  </table>
                  {subscribers.length === 0 && (
                    <div className="p-32 text-center">
-                      <div className="w-20 h-20 bg-gray-50 dark:bg-gray-900 rounded-full flex items-center justify-center mx-auto mb-8 font-black text-3xl text-gray-200">?</div>
-                      <p className="text-xs font-black uppercase tracking-[0.4em] text-gray-300 italic">No Subscriber Data Found</p>
+                      <div className="w-20 h-20 bg-gray-100 dark:bg-gray-900 rounded-full flex items-center justify-center mx-auto mb-8 font-black text-3xl text-gray-500 dark:text-gray-400">?</div>
+                      <p className="text-xs font-black uppercase tracking-[0.3em] text-gray-500 dark:text-gray-400">No subscribers yet</p>
                    </div>
                  )}
                </div>
@@ -1055,16 +1349,21 @@ export function AdminDashboard() {
       }
 
       case 'branding': {
+        const previewPrimary = settings.primary_color || '#1e3a8a';
+        const previewAccent = settings.accent_color || '#c2410c';
+        const primaryText = getAccessibleForeground(previewPrimary);
+        const accentText = getAccessibleForeground(previewAccent);
         return (
           <div className="max-w-6xl space-y-12 animate-in fade-in zoom-in-95 duration-700">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
-                <h1 className="text-4xl font-black text-gray-900 dark:text-white tracking-tighter uppercase">Visual Identity</h1>
-                <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">Brand assets and theme vectors</p>
+                <h1 className="text-4xl font-black text-gray-900 dark:text-white tracking-tighter uppercase">Brand & Logo</h1>
+                <p className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Logo, store name, motto, accessible theme colors & footer text</p>
               </div>
-              <button 
+              <button
+                type="button"
                 onClick={handleSettingsUpdate}
-                className="px-10 py-5 bg-primary text-white rounded-[32px] font-black uppercase text-[10px] tracking-[0.3em] shadow-xl hover:shadow-primary/30 transition-all active:scale-95"
+                className="px-10 py-4 bg-primary text-primary-foreground rounded-[28px] font-black uppercase text-xs tracking-[0.2em] shadow-xl hover:bg-primary/90 transition-all active:scale-95"
               >
                 Save Identity
               </button>
@@ -1073,117 +1372,184 @@ export function AdminDashboard() {
             <div className="grid lg:grid-cols-2 gap-10">
               {/* Assets Section */}
               <div className="space-y-8">
-                <div className="bg-white dark:bg-gray-950 p-10 rounded-[56px] border border-gray-100 dark:border-gray-800 shadow-sm">
-                  <h3 className="text-xs font-black uppercase tracking-widest text-gray-400 mb-8 border-b border-gray-50 dark:border-gray-900 pb-4">Brand Assets</h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-8">
+                <div className="bg-white dark:bg-gray-950 p-6 sm:p-10 rounded-[40px] border border-gray-200 dark:border-gray-800 shadow-sm space-y-6">
+                  <h3 className="text-xs font-black uppercase tracking-widest text-gray-600 dark:text-gray-300 border-b border-gray-100 dark:border-gray-800 pb-4">Brand Assets</h3>
+
+                  {/* Logo editor */}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-black uppercase tracking-wider text-gray-700 dark:text-gray-300">Store Logo</label>
+                      <button
+                        type="button"
+                        onClick={() => setSettings({ ...settings, logo_url: '/lima-logo.jpg' })}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-primary dark:text-blue-400 hover:underline"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" /> Reset to Default Logo
+                      </button>
+                    </div>
+                    <div className="aspect-[3/1] bg-gray-50 dark:bg-gray-900 rounded-3xl border-2 border-dashed border-gray-300 dark:border-gray-700 relative group flex items-center justify-center p-4 overflow-hidden">
+                      <img
+                        src={safeImageSrc(settings.logo_url, '/lima-logo.jpg')}
+                        alt="Store Logo Preview"
+                        className="max-h-full max-w-full object-contain rounded-xl drop-shadow-sm"
+                      />
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        aria-label="Upload store logo image"
+                        className="absolute inset-0 opacity-0 cursor-pointer"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const toastId = toast.loading("Uploading Logo...");
+                          try {
+                            const url = await uploadSiteAsset(file, `logo-${Date.now()}`);
+                            setSettings({ ...settings, logo_url: url });
+                            toast.success("Logo uploaded! Click Save Identity to publish.", { id: toastId });
+                          } catch (err: any) {
+                            toast.error(err.message || "Logo upload failed", { id: toastId });
+                          }
+                        }}
+                      />
+                    </div>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">Click the preview box to upload a JPG/PNG/WebP (max 5 MB), or paste an HTTPS URL below:</p>
+                    <input
+                      type="text"
+                      value={settings.logo_url || ''}
+                      onChange={(e) => setSettings({ ...settings, logo_url: e.target.value })}
+                      placeholder="/lima-logo.jpg or https://..."
+                      className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl text-sm font-medium text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-primary/30"
+                    />
+                  </div>
+
+                  {/* Brand Name & Motto */}
+                  <div className="grid sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="text-[9px] font-black uppercase tracking-widest text-gray-400 block mb-4 ml-1">Store Logo</label>
-                      <div className="aspect-[3/1] bg-gray-50 dark:bg-gray-900 rounded-3xl border border-dashed border-gray-200 dark:border-gray-800 relative group flex items-center justify-center p-4">
-                        {settings.logo_url ? (
-                          <img src={settings.logo_url} alt="Logo Preview" className="max-h-full max-w-full object-contain drop-shadow-sm" />
-                        ) : (
-                          <ImageIcon className="w-10 h-10 text-gray-200" />
-                        )}
-                        <input 
-                          type="file" 
-                          className="absolute inset-0 opacity-0 cursor-pointer" 
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            toast.loading("Uploading Logo...");
-                            try {
-                              const { uploadSiteAsset } = await import('../../lib/api');
-                              const url = await uploadSiteAsset(file, `logo-${Date.now()}.png`);
-                              setSettings({ ...settings, logo_url: url });
-                              toast.success("Logo asset updated!");
-                            } catch (err: any) {
-                              toast.error(err.message || "Logo upload failed");
-                            }
-                          }}
-                        />
-                      </div>
+                      <label className="text-xs font-black uppercase tracking-wider text-gray-700 dark:text-gray-300 block mb-2">Store Name</label>
+                      <input
+                        type="text"
+                        value={settings.logo_text || ''}
+                        onChange={(e) => setSettings({ ...settings, logo_text: e.target.value })}
+                        placeholder="LIMA ESSENTIAL"
+                        className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl text-sm font-bold text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-primary/30"
+                      />
                     </div>
                     <div>
-                      <label className="text-[9px] font-black uppercase tracking-widest text-gray-400 block mb-4 ml-1">Hero Backdrop</label>
-                      <div className="aspect-video bg-gray-50 dark:bg-gray-900 rounded-3xl border border-dashed border-gray-200 dark:border-gray-800 relative group flex items-center justify-center">
-                        {settings.hero_image_url ? (
-                          <img src={settings.hero_image_url} alt="Hero Preview" className="w-full h-full object-cover rounded-3xl opacity-50" />
-                        ) : (
-                          <ImageIcon className="w-10 h-10 text-gray-200" />
-                        )}
-                        <input 
-                          type="file" 
-                          className="absolute inset-0 opacity-0 cursor-pointer" 
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            toast.loading("Uploading Hero Backdrop...");
-                            try {
-                              const { uploadSiteAsset } = await import('../../lib/api');
-                              const url = await uploadSiteAsset(file, `hero-${Date.now()}.jpg`);
-                              setSettings({ ...settings, hero_image_url: url });
-                              toast.success("Hero asset updated!");
-                            } catch (err: any) {
-                              toast.error(err.message || "Hero upload failed");
-                            }
-                          }}
-                        />
-                      </div>
+                      <label className="text-xs font-black uppercase tracking-wider text-gray-700 dark:text-gray-300 block mb-2">Brand Motto</label>
+                      <input
+                        type="text"
+                        value={settings.brand_motto || ''}
+                        onChange={(e) => setSettings({ ...settings, brand_motto: e.target.value })}
+                        placeholder="Everyday Essentials, Elevated."
+                        className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl text-sm font-medium text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-primary/30"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Hero backdrop */}
+                  <div className="space-y-3">
+                    <label className="text-xs font-black uppercase tracking-wider text-gray-700 dark:text-gray-300 block">Hero Backdrop Image</label>
+                    <div className="aspect-video bg-gray-50 dark:bg-gray-900 rounded-3xl border-2 border-dashed border-gray-300 dark:border-gray-700 relative group flex items-center justify-center overflow-hidden">
+                      {settings.hero_image_url ? (
+                        <img src={safeImageSrc(settings.hero_image_url)} alt="Hero Preview" className="w-full h-full object-cover" />
+                      ) : (
+                        <ImageIcon className="w-10 h-10 text-gray-400" />
+                      )}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        aria-label="Upload hero backdrop image"
+                        className="absolute inset-0 opacity-0 cursor-pointer"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const toastId = toast.loading("Uploading Hero Backdrop...");
+                          try {
+                            const url = await uploadSiteAsset(file, `hero-${Date.now()}`);
+                            setSettings({ ...settings, hero_image_url: url });
+                            toast.success("Hero image uploaded! Click Save Identity to publish.", { id: toastId });
+                          } catch (err: any) {
+                            toast.error(err.message || "Hero upload failed", { id: toastId });
+                          }
+                        }}
+                      />
                     </div>
                   </div>
                 </div>
 
-                <div className="bg-white dark:bg-gray-950 p-10 rounded-[56px] border border-gray-100 dark:border-gray-800 shadow-sm">
-                  <h3 className="text-xs font-black uppercase tracking-widest text-gray-400 mb-8 border-b border-gray-50 dark:border-gray-900 pb-4">Theme Configuration</h3>
-                  <div className="grid grid-cols-2 gap-10">
-                    <div>
-                      <label className="text-[9px] font-black uppercase tracking-widest text-gray-400 block mb-4">Primary Identity</label>
+                {/* Theme Colors with Live WCAG Contrast Preview */}
+                <div className="bg-white dark:bg-gray-950 p-6 sm:p-10 rounded-[40px] border border-gray-200 dark:border-gray-800 shadow-sm space-y-6">
+                  <div className="border-b border-gray-100 dark:border-gray-800 pb-4">
+                    <h3 className="text-xs font-black uppercase tracking-widest text-gray-600 dark:text-gray-300">Accessible Theme Colors</h3>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Button text color automatically switches between light and dark to keep every button readable.</p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                    <div className="space-y-3">
+                      <label className="text-xs font-black uppercase tracking-wider text-gray-700 dark:text-gray-300 block">Primary Color</label>
                       <div className="flex items-center gap-4">
-                        <input 
-                          type="color" 
-                          value={settings.primary_color || '#1e3a8a'} 
+                        <input
+                          type="color"
+                          aria-label="Primary brand color"
+                          value={previewPrimary}
                           onChange={(e) => setSettings({ ...settings, primary_color: e.target.value })}
-                          className="w-20 h-20 rounded-3xl cursor-pointer border-none bg-transparent"
+                          className="w-16 h-16 rounded-2xl cursor-pointer border border-gray-200 dark:border-gray-700 bg-transparent"
                         />
-                        <div className="font-black text-gray-900 dark:text-white uppercase tracking-tighter text-lg">{settings.primary_color || '#1E3A8A'}</div>
+                        <div>
+                          <div className="font-black text-gray-900 dark:text-white uppercase tracking-tight text-base">{previewPrimary.toUpperCase()}</div>
+                          <div
+                            className="mt-1 inline-flex items-center px-3 py-1 rounded-lg text-xs font-bold shadow-sm"
+                            style={{ backgroundColor: previewPrimary, color: primaryText }}
+                          >
+                            Button Preview
+                          </div>
+                        </div>
                       </div>
                     </div>
-                    <div>
-                      <label className="text-[9px] font-black uppercase tracking-widest text-gray-400 block mb-4">Accent Highlight</label>
+                    <div className="space-y-3">
+                      <label className="text-xs font-black uppercase tracking-wider text-gray-700 dark:text-gray-300 block">Accent Color</label>
                       <div className="flex items-center gap-4">
-                        <input 
-                          type="color" 
-                          value={settings.accent_color || '#fb923c'} 
+                        <input
+                          type="color"
+                          aria-label="Accent highlight color"
+                          value={previewAccent}
                           onChange={(e) => setSettings({ ...settings, accent_color: e.target.value })}
-                          className="w-20 h-20 rounded-3xl cursor-pointer border-none bg-transparent"
+                          className="w-16 h-16 rounded-2xl cursor-pointer border border-gray-200 dark:border-gray-700 bg-transparent"
                         />
-                        <div className="font-black text-gray-900 dark:text-white uppercase tracking-tighter text-lg">{settings.accent_color || '#FB923C'}</div>
+                        <div>
+                          <div className="font-black text-gray-900 dark:text-white uppercase tracking-tight text-base">{previewAccent.toUpperCase()}</div>
+                          <div
+                            className="mt-1 inline-flex items-center px-3 py-1 rounded-lg text-xs font-bold shadow-sm"
+                            style={{ backgroundColor: previewAccent, color: accentText }}
+                          >
+                            Badge Preview
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* Text Section */}
+              {/* Footer Text Section */}
               <div className="space-y-8">
-                <div className="bg-white dark:bg-gray-950 p-10 rounded-[56px] border border-gray-100 dark:border-gray-800 shadow-sm flex flex-col h-full">
-                  <h3 className="text-xs font-black uppercase tracking-widest text-gray-400 mb-8 border-b border-gray-50 dark:border-gray-900 pb-4">Footer Architecture</h3>
-                  <div className="space-y-8 flex-1">
+                <div className="bg-white dark:bg-gray-950 p-6 sm:p-10 rounded-[40px] border border-gray-200 dark:border-gray-800 shadow-sm flex flex-col h-full">
+                  <h3 className="text-xs font-black uppercase tracking-widest text-gray-600 dark:text-gray-300 mb-6 border-b border-gray-100 dark:border-gray-800 pb-4">Footer Content</h3>
+                  <div className="space-y-6 flex-1">
                     <div>
-                      <label className="text-[9px] font-black uppercase tracking-widest text-gray-400 block mb-3">Brand Tagline</label>
-                      <textarea 
-                        value={settings.footer_tagline || ''} 
+                      <label className="text-xs font-black uppercase tracking-wider text-gray-700 dark:text-gray-300 block mb-2">Brand Tagline</label>
+                      <textarea
+                        value={settings.footer_tagline || ''}
                         onChange={(e) => setSettings({ ...settings, footer_tagline: e.target.value })}
-                        className="w-full p-6 bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-3xl outline-none focus:ring-4 focus:ring-primary/5 font-medium text-gray-700 dark:text-gray-300 h-40 resize-none"
+                        className="w-full p-5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-2xl outline-none focus:ring-2 focus:ring-primary/30 font-medium text-gray-800 dark:text-gray-200 h-36 resize-none"
                         placeholder="Define your mission statement..."
                       />
                     </div>
                     <div>
-                      <label className="text-[9px] font-black uppercase tracking-widest text-gray-400 block mb-3">Legal Ownership Text</label>
-                      <textarea 
-                        value={settings.footer_copyright || ''} 
+                      <label className="text-xs font-black uppercase tracking-wider text-gray-700 dark:text-gray-300 block mb-2">Copyright Text</label>
+                      <textarea
+                        value={settings.footer_copyright || ''}
                         onChange={(e) => setSettings({ ...settings, footer_copyright: e.target.value })}
-                        className="w-full p-6 bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-3xl outline-none focus:ring-4 focus:ring-primary/5 font-medium text-gray-700 dark:text-gray-300 h-32 resize-none"
+                        className="w-full p-5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-2xl outline-none focus:ring-2 focus:ring-primary/30 font-medium text-gray-800 dark:text-gray-200 h-28 resize-none"
                         placeholder="Lima Essential Variety Store. All rights reserved."
                       />
                     </div>
@@ -1192,6 +1558,17 @@ export function AdminDashboard() {
               </div>
             </div>
           </div>
+        );
+      }
+
+      case 'landing': {
+        return (
+          <AdminLandingEditor
+            settings={settings}
+            onChange={(key, value) => setSettings((prev: Record<string, string>) => ({ ...prev, [key]: value }))}
+            onSaveBulk={handleSaveBulkSettings}
+            saving={savingLanding}
+          />
         );
       }
 
@@ -1220,7 +1597,6 @@ export function AdminDashboard() {
                            sort_order: parseInt(formData.get('sort_order') as string || '0')
                         };
                         try {
-                           const { createCategory } = await import('../../lib/api');
                            await createCategory(data);
                            toast.success("Category division online!");
                            loadData();
@@ -1241,7 +1617,7 @@ export function AdminDashboard() {
                            <label className="text-[9px] font-black uppercase tracking-widest text-gray-400 block mb-3 ml-1">Sort Priority</label>
                            <input name="sort_order" type="number" className="w-full px-6 py-4 bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl font-black text-gray-900 dark:text-white outline-none focus:ring-4 focus:ring-primary/5" defaultValue="0" />
                         </div>
-                        <button type="submit" className="w-full py-5 bg-gray-900 dark:bg-white text-white dark:text-gray-900 font-black uppercase text-[10px] tracking-widest rounded-3xl hover:bg-primary dark:hover:bg-primary dark:hover:text-white transition-all shadow-xl active:scale-95">Deploy Division</button>
+                        <button type="submit" className="w-full py-5 bg-primary text-primary-foreground font-black uppercase text-[10px] tracking-widest rounded-3xl hover:bg-primary/90 transition-all shadow-xl active:scale-95">Deploy Division</button>
                      </form>
                   </div>
                </div>
@@ -1262,21 +1638,22 @@ export function AdminDashboard() {
                                     <div className="text-[10px] font-bold text-gray-600 dark:text-gray-400 uppercase tracking-[0.2em]">{cat.slug} • Priority {cat.sort_order}</div>
                                  </div>
                               </div>
-                              <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-all">
-                                 <button 
+                              <div className="flex gap-2">
+                                 <button
+                                    type="button"
+                                    aria-label={`Delete category ${cat.name}`}
                                     onClick={async () => {
-                                       if (confirm(`Purge the "${cat.name}" division from active registers?`)) {
+                                       if (confirm(`Delete the "${cat.name}" category?`)) {
                                           try {
-                                             const { deleteCategory } = await import('../../lib/api');
                                              await deleteCategory(cat.id);
-                                             toast.success("Division purged");
+                                             toast.success("Category deleted");
                                              loadData();
                                           } catch (err: any) {
-                                             toast.error(err.message || "Purge failed");
+                                             toast.error(err.message || "Delete failed");
                                           }
                                        }
                                     }}
-                                    className="w-10 h-10 bg-rose-500/10 text-rose-500 hover:bg-rose-500 hover:text-white rounded-xl flex items-center justify-center transition-all"
+                                    className="w-10 h-10 bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-600 hover:text-white rounded-xl flex items-center justify-center transition-all"
                                  >
                                     <Trash2 className="w-4 h-4" />
                                  </button>
@@ -1284,7 +1661,7 @@ export function AdminDashboard() {
                            </div>
                         ))}
                         {categories.length === 0 && (
-                           <div className="py-20 text-center text-gray-300 font-black uppercase tracking-[0.4em] italic opacity-50">Empty Classification Archive</div>
+                           <div className="py-20 text-center text-gray-500 dark:text-gray-400 font-black uppercase tracking-[0.2em] text-xs">No categories yet</div>
                         )}
                      </div>
                   </div>
@@ -1366,43 +1743,54 @@ export function AdminDashboard() {
     <div className="min-h-screen bg-[#f8fafc] dark:bg-gray-950 flex font-sans selection:bg-primary selection:text-white">
       {/* Sidebar - Slate Glassmorphism */}
       <aside className="w-80 bg-gray-950 dark:bg-black border-r border-white/5 hidden lg:flex flex-col relative z-[100] shadow-2xl">
-        <div className="p-10 border-b border-white/5 flex items-center gap-5">
-          <div className="w-14 h-14 flex items-center justify-center bg-primary text-white rounded-[22px] font-black text-3xl shadow-[0_0_25px_rgba(var(--primary-rgb),0.3)] transform -rotate-3">L</div>
+        <div className="p-10 border-b border-white/10 flex items-center gap-4">
+          <img
+            src={safeImageSrc(settings.logo_url, '/lima-logo.jpg')}
+            alt="Lima Essential logo"
+            className="w-12 h-12 rounded-2xl object-cover bg-white shadow-lg"
+          />
           <div>
-             <span className="font-black text-white leading-none block uppercase text-sm tracking-[0.2em]">Lima One</span>
-             <span className="text-[9px] font-black text-gray-500 tracking-[0.3em] uppercase mt-1">Management Hub</span>
+             <span className="font-black text-white leading-none block uppercase text-sm tracking-[0.15em]">{settings.logo_text || 'Lima Essential'}</span>
+             <span className="text-[10px] font-bold text-gray-300 tracking-[0.2em] uppercase mt-1 block">Admin Hub</span>
           </div>
         </div>
         
-        <nav className="flex-1 p-8 space-y-3 overflow-y-auto custom-scrollbar">
+        <nav className="flex-1 p-8 space-y-2.5 overflow-y-auto custom-scrollbar" aria-label="Admin navigation">
           {menuItems.map(item => {
             const Icon = item.icon;
             const isSelected = activeView === item.id;
             return (
               <button 
                 key={item.id} 
+                type="button"
                 onClick={() => setActiveView(item.id)} 
-                className={`w-full group flex items-center space-x-5 px-6 py-5 rounded-[24px] transition-all duration-500 relative overflow-hidden ${isSelected ? 'bg-white text-gray-900 shadow-[0_15px_30px_rgba(255,255,255,0.05)]' : 'text-gray-500 hover:text-white hover:bg-white/5'}`}
+                className={`w-full group flex items-center space-x-4 px-5 py-4 rounded-[20px] transition-all duration-300 relative overflow-hidden ${isSelected ? 'bg-white text-gray-900 shadow-[0_15px_30px_rgba(255,255,255,0.08)]' : 'text-gray-300 hover:text-white hover:bg-white/10'}`}
               >
                 {isSelected && <motion.div layoutId="activeNav" className="absolute inset-0 bg-white" transition={{ type: 'spring', stiffness: 300, damping: 30 }} />}
-                <Icon className={`w-5 h-5 shrink-0 relative z-10 transition-transform duration-500 ${isSelected ? 'text-gray-900 scale-110' : 'text-gray-600 group-hover:scale-110'}`} />
-                <span className={`text-[11px] font-black uppercase tracking-[0.2em] relative z-10 ${isSelected ? 'text-gray-900' : 'text-gray-500 group-hover:text-white'}`}>{item.label}</span>
+                <Icon className={`w-5 h-5 shrink-0 relative z-10 ${isSelected ? 'text-gray-900' : 'text-gray-300 group-hover:text-white'}`} />
+                <span className={`text-[11px] font-black uppercase tracking-[0.18em] relative z-10 ${isSelected ? 'text-gray-900' : 'text-gray-200 group-hover:text-white'}`}>{item.label}</span>
               </button>
             );
           })}
         </nav>
 
-        <div className="p-8 border-t border-white/5 bg-black/40 backdrop-blur-md">
-           <div className="p-6 bg-white/5 rounded-[32px] border border-white/5 mb-6 group cursor-help transition-all hover:bg-white/10">
-              <div className="flex items-center gap-3 mb-3">
-                 <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse shadow-[0_0_10px_rgba(34,197,94,0.6)]"></div>
-                 <span className="text-[9px] font-black text-white/40 uppercase tracking-widest">Mainframe Static</span>
+        <div className="p-8 border-t border-white/10 bg-black/40 backdrop-blur-md">
+           <div className="p-5 bg-white/10 rounded-[24px] border border-white/10 mb-5">
+              <div className="flex items-center gap-2.5 mb-2">
+                 <div className={`w-2 h-2 rounded-full ${isUsingMockSupabase ? 'bg-amber-400' : 'bg-emerald-400'}`}></div>
+                 <span className="text-[10px] font-black text-gray-200 uppercase tracking-widest">
+                   {isUsingMockSupabase ? 'Demo Mode' : 'Database Connected'}
+                 </span>
               </div>
-              <p className="text-[10px] text-white/20 font-bold leading-relaxed group-hover:text-white/40 transition-colors uppercase tracking-widest">Security level: Maximum. All administrative actions are cryptographically logged.</p>
+              <p className="text-[11px] text-gray-300 font-medium leading-relaxed">
+                {isUsingMockSupabase
+                  ? 'Changes are temporary until Supabase keys are configured.'
+                  : 'Admin actions are verified by your account permissions.'}
+              </p>
            </div>
-           <button onClick={signOut} className="w-full flex items-center justify-center space-x-4 px-6 py-5 text-rose-500 bg-rose-500/5 hover:bg-rose-500 hover:text-white rounded-[24px] transition-all duration-500 font-black text-[10px] uppercase tracking-[0.3em] group shadow-inner">
-             <LogOut className="w-5 h-5 group-hover:-translate-x-1 transition-transform" />
-             <span>Terminate Hub</span>
+           <button type="button" onClick={signOut} className="w-full flex items-center justify-center space-x-3 px-6 py-4 text-rose-200 bg-rose-500/20 hover:bg-rose-600 hover:text-white rounded-[20px] transition-all font-black text-[11px] uppercase tracking-[0.2em]">
+             <LogOut className="w-5 h-5" />
+             <span>Sign Out</span>
            </button>
         </div>
       </aside>
@@ -1451,7 +1839,7 @@ export function AdminDashboard() {
                        <Bell className="w-6 h-6" />
                        <span className="absolute top-3 right-3 w-3 h-3 bg-rose-500 rounded-full border-4 border-white dark:border-gray-950"></span>
                     </button>
-                    <div className="absolute top-full right-0 mt-4 w-80 bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-[32px] shadow-2xl p-6 opacity-0 translate-y-4 pointer-events-none group-hover:opacity-100 group-hover:translate-y-0 transition-all z-[200]">
+                    <div className="absolute top-full right-0 mt-4 w-[min(20rem,calc(100vw-2rem))] bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-[32px] shadow-2xl p-6 opacity-0 translate-y-4 pointer-events-none group-hover:opacity-100 group-hover:translate-y-0 transition-all z-[200]">
                        <h4 className="font-black text-xs uppercase tracking-widest border-b border-gray-50 dark:border-gray-800 pb-4 mb-4">Critical Vectors</h4>
                        <div className="space-y-4">
                           <div className="flex items-center gap-4">
@@ -1479,11 +1867,23 @@ export function AdminDashboard() {
          </header>
 
         {/* Content Area - Premium Spacing */}
-        <main className="flex-1 overflow-y-auto w-full bg-white/40 dark:bg-[#030712]/40 p-8 lg:p-20 relative custom-scrollbar">
+        <main className="flex-1 overflow-y-auto w-full bg-white/40 dark:bg-[#030712]/40 p-4 sm:p-8 lg:p-16 relative custom-scrollbar">
            {/* Visual Ambient Effects */}
            <div className="absolute top-0 left-0 w-full h-[500px] bg-gradient-to-b from-primary/[0.03] to-transparent pointer-events-none"></div>
            
-           <div className="max-w-7xl mx-auto pb-40 relative z-10">
+           <div className="max-w-7xl mx-auto pb-24 sm:pb-40 relative z-10 space-y-6">
+              {isUsingMockSupabase && (
+                <div
+                  role="alert"
+                  className="p-4 sm:p-5 rounded-2xl border-2 border-amber-400 bg-amber-50 dark:bg-amber-950/60 text-amber-950 dark:text-amber-100 flex items-start gap-3"
+                >
+                  <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-amber-700 dark:text-amber-300" />
+                  <div className="text-xs sm:text-sm leading-relaxed">
+                    <strong className="font-black block">Running in local demo mode — changes will not persist after refresh.</strong>
+                    Add <code className="font-mono font-bold">VITE_SUPABASE_URL</code> and <code className="font-mono font-bold">VITE_SUPABASE_ANON_KEY</code> in your hosting environment variables and redeploy so product deletions, branding, and orders save to your live Supabase database.
+                  </div>
+                </div>
+              )}
               {renderContent()}
            </div>
         </main>
@@ -1506,46 +1906,51 @@ export function AdminDashboard() {
                 animate={{ x: 0 }}
                 exit={{ x: '-100%' }}
                 transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-                className="relative w-[340px] bg-gray-950 h-full flex flex-col shadow-[25px_0_50px_rgba(0,0,0,0.5)] border-r border-white/5"
+                className="relative w-[min(320px,85vw)] bg-gray-950 h-full flex flex-col shadow-[25px_0_50px_rgba(0,0,0,0.5)] border-r border-white/5"
               >
-                 <div className="p-10 border-b border-white/5 flex items-center justify-between">
-                    <div className="flex items-center gap-4">
-                       <div className="w-12 h-12 flex items-center justify-center bg-primary text-white rounded-2xl font-black text-2xl shadow-xl">L</div>
+                 <div className="p-8 border-b border-white/10 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                       <img
+                         src={safeImageSrc(settings.logo_url, '/lima-logo.jpg')}
+                         alt="Lima Essential logo"
+                         className="w-11 h-11 rounded-xl object-cover bg-white shadow-lg"
+                       />
                        <div>
-                          <span className="font-black text-white leading-none block uppercase text-[10px] tracking-widest">Mainframe</span>
-                          <span className="text-[8px] font-black text-primary tracking-[0.3em] uppercase">Lima Mobile Core</span>
+                          <span className="font-black text-white leading-none block uppercase text-xs tracking-wider">{settings.logo_text || 'Lima Essential'}</span>
+                          <span className="text-[10px] font-bold text-gray-300 tracking-[0.2em] uppercase mt-1 block">Admin Panel</span>
                        </div>
                     </div>
-                    <button onClick={() => setMobileMenuOpen(false)} className="w-10 h-10 bg-white/5 rounded-xl flex items-center justify-center group">
-                       <X className="w-5 h-5 text-gray-500 group-hover:text-white transition-colors" />
+                    <button type="button" aria-label="Close admin menu" onClick={() => setMobileMenuOpen(false)} className="w-10 h-10 bg-white/10 hover:bg-white/20 rounded-xl flex items-center justify-center">
+                       <X className="w-5 h-5 text-white" />
                     </button>
                  </div>
                  
-                 <nav className="flex-1 p-8 space-y-3 overflow-y-auto">
+                 <nav className="flex-1 p-6 space-y-2 overflow-y-auto" aria-label="Mobile admin navigation">
                     {menuItems.map(item => {
                        const Icon = item.icon;
                        const isSelected = activeView === item.id;
                        return (
                           <button 
-                             key={item.id} 
+                             key={item.id}
+                             type="button"
                              onClick={() => { setActiveView(item.id); setMobileMenuOpen(false); }} 
-                             className={`w-full flex items-center space-x-5 px-6 py-5 rounded-[24px] transition-all font-black text-[10px] uppercase tracking-[0.2em] ${isSelected ? 'bg-white text-gray-900 shadow-2xl' : 'text-gray-500 hover:text-white hover:bg-white/5'}`}
+                             className={`w-full flex items-center space-x-4 px-5 py-4 rounded-[20px] transition-all font-black text-[11px] uppercase tracking-[0.18em] ${isSelected ? 'bg-white text-gray-900 shadow-2xl' : 'text-gray-200 hover:text-white hover:bg-white/10'}`}
                           >
-                             <Icon className={`w-5 h-5 shrink-0 ${isSelected ? 'text-gray-900' : 'text-gray-600'}`} />
+                             <Icon className={`w-5 h-5 shrink-0 ${isSelected ? 'text-gray-900' : 'text-gray-300'}`} />
                              <span className="text-left">{item.label}</span>
                           </button>
                        );
                     })}
                  </nav>
                  
-                 <div className="p-8 border-t border-white/5">
-                    <div className="bg-white/5 p-6 rounded-[28px] border border-white/5 mb-6">
-                       <div className="text-[9px] font-black text-primary uppercase tracking-[0.3em] mb-2">Auth Sequence</div>
-                       <div className="text-[10px] font-black text-white/60 truncate uppercase tracking-widest">{user?.email}</div>
+                 <div className="p-6 border-t border-white/10">
+                    <div className="bg-white/10 p-5 rounded-[20px] border border-white/10 mb-5">
+                       <div className="text-[10px] font-black text-blue-300 uppercase tracking-[0.2em] mb-1">Signed in as</div>
+                       <div className="text-xs font-bold text-gray-100 truncate">{user?.email}</div>
                     </div>
-                    <button onClick={signOut} className="w-full flex items-center justify-center space-x-4 px-6 py-5 bg-rose-500 text-white rounded-[24px] transition-all font-black text-[10px] uppercase tracking-[0.3em] shadow-xl active:scale-95">
+                    <button type="button" onClick={signOut} className="w-full flex items-center justify-center space-x-3 px-6 py-4 bg-rose-600 hover:bg-rose-700 text-white rounded-[20px] transition-all font-black text-[11px] uppercase tracking-[0.2em] shadow-xl active:scale-95">
                        <LogOut className="w-5 h-5" />
-                       <span>Terminate</span>
+                       <span>Sign Out</span>
                     </button>
                  </div>
               </motion.aside>
@@ -1553,14 +1958,67 @@ export function AdminDashboard() {
         )}
       </AnimatePresence>
 
-      <style dangerouslySetInnerHTML={{ __html: `
-        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
-        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-        .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.05); border-radius: 10px; }
-        .dark .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.05); }
-        .animate-spin-slow { animation: spin 8s linear infinite; }
-        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-      `}} />
+      {/* Private Receipt Preview Modal */}
+      <AnimatePresence>
+        {receiptPreviewUrl && (
+          <div
+            className="fixed inset-0 z-[260] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Payment receipt preview"
+            onClick={() => { setReceiptPreviewUrl(null); setReceiptPreviewOrderId(null); }}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-gray-900 rounded-3xl max-w-lg w-full overflow-hidden border border-gray-200 dark:border-gray-700 shadow-2xl"
+            >
+              <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 dark:border-gray-800">
+                <div>
+                  <h3 className="font-black text-gray-900 dark:text-white text-sm uppercase tracking-wider">Payment Receipt</h3>
+                  {receiptPreviewOrderId && (
+                    <p className="text-xs text-gray-500 dark:text-gray-400">Order #{receiptPreviewOrderId.slice(0, 8).toUpperCase()}</p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close receipt preview"
+                  onClick={() => { setReceiptPreviewUrl(null); setReceiptPreviewOrderId(null); }}
+                  className="p-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="p-4 bg-gray-50 dark:bg-gray-950 flex items-center justify-center max-h-[70vh] overflow-auto">
+                <img
+                  src={safeImageSrc(receiptPreviewUrl)}
+                  alt="Customer uploaded transfer receipt"
+                  className="max-w-full max-h-[65vh] object-contain rounded-xl border border-gray-200 dark:border-gray-800"
+                />
+              </div>
+              <div className="px-6 py-4 flex items-center justify-between gap-3 border-t border-gray-100 dark:border-gray-800">
+                <a
+                  href={safeImageSrc(receiptPreviewUrl)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs font-bold text-primary dark:text-blue-400 hover:underline"
+                >
+                  Open full image
+                </a>
+                <button
+                  type="button"
+                  onClick={() => { setReceiptPreviewUrl(null); setReceiptPreviewOrderId(null); }}
+                  className="px-5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-black uppercase tracking-wider hover:bg-primary/90"
+                >
+                  Done
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -2,13 +2,15 @@ import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router';
 import { Filter, SlidersHorizontal, Search } from 'lucide-react';
 import { ProductCard } from '../components/ProductCard';
-import { categories } from '../data/products';
+import { useCategories } from '../context/SiteSettingsContext';
 import { fetchProducts } from '../../lib/api';
 import { motion } from 'motion/react';
 import { setMetaTags } from '../../lib/seo';
 import { ProductSkeleton } from '../components/ShimmerSkeleton';
+import { supabase } from '../../lib/supabase';
 
 export function Shop() {
+  const categories = useCategories();
   const [searchParams, setSearchParams] = useSearchParams();
   
   // URL-driven state
@@ -73,6 +75,17 @@ export function Shop() {
       title: selectedCategory === 'All' ? 'Shop All Collections' : `Browse ${selectedCategory}`,
       description: `Explore our collection of ${selectedCategory} products. Best prices and quality guaranteed at Lima Essential.`,
     });
+
+    const channel = supabase
+      .channel('shop-products-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => {
+        loadProducts(1, true);
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, [selectedCategory, searchQuery, sortOrder, page, maxPrice]);
 
   const handleLoadMore = () => {
@@ -194,7 +207,7 @@ export function Shop() {
 
       {/* Product Grid */}
       <div className="flex-1">
-        <div className="flex justify-between items-center mb-6">
+        <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
           <p className="text-gray-600 dark:text-gray-400">
             Showing <span className="font-semibold text-gray-900 dark:text-white">{products.length}</span> of <span className="font-bold">{totalCount}</span> results
           </p>

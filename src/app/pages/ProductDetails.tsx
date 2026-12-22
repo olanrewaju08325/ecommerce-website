@@ -12,6 +12,7 @@ import { toast } from 'sonner';
 import { formatNaira } from '../../lib/utils';
 import { motion, useMotionValue, useSpring, useTransform } from 'motion/react';
 import { setMetaTags } from '../../lib/seo';
+import { safeImageSrc } from '../../lib/security';
 
 export function ProductDetails() {
   const { id } = useParams<{ id: string }>();
@@ -69,8 +70,13 @@ export function ProductDetails() {
       if (p) {
         setActiveImage(p.image_url);
         // Add to recently viewed
-        const saved = localStorage.getItem('lima_recently_viewed');
-        let recent = saved ? JSON.parse(saved) : [];
+        let recent: any[] = [];
+        try {
+          const saved = localStorage.getItem('lima_recently_viewed');
+          recent = saved ? JSON.parse(saved) : [];
+        } catch {
+          recent = [];
+        }
         recent = [p, ...recent.filter((item: any) => item.id !== p.id)].slice(0, 10);
         localStorage.setItem('lima_recently_viewed', JSON.stringify(recent));
 
@@ -185,8 +191,13 @@ export function ProductDetails() {
   };
 
   const handleCompare = () => {
-    const saved = localStorage.getItem('lima_comparison');
-    let comparison = saved ? JSON.parse(saved) : [];
+    let comparison: any[] = [];
+    try {
+      const saved = localStorage.getItem('lima_comparison');
+      comparison = saved ? JSON.parse(saved) : [];
+    } catch {
+      comparison = [];
+    }
     if (comparison.find((i: any) => i.id === product.id)) {
       toast.info('Product already in comparison list');
       navigate('/compare');
@@ -227,14 +238,14 @@ export function ProductDetails() {
           {/* Gallery Column */}
           <div className="space-y-6">
             <motion.div 
-              className="bg-gray-50 dark:bg-gray-900 rounded-[40px] aspect-square flex items-center justify-center p-12 relative overflow-hidden group border border-gray-100 dark:border-gray-800 shadow-inner"
+              className="bg-gray-50 dark:bg-gray-900 rounded-3xl sm:rounded-[40px] aspect-square flex items-center justify-center p-5 sm:p-8 lg:p-12 relative overflow-hidden group border border-gray-100 dark:border-gray-800 shadow-inner"
               onMouseMove={handleMouseMove}
               onMouseLeave={handleMouseLeave}
               style={{ perspective: 1000 }}
             >
               <motion.img
                 ref={imgRef}
-                src={activeImage}
+                src={safeImageSrc(activeImage, '/lima-logo.jpg')}
                 alt={product.name}
                 style={{ rotateX, rotateY, transformStyle: "preserve-3d" }}
                 className="w-full h-full object-contain drop-shadow-2xl hover:scale-105 transition-transform duration-500"
@@ -270,11 +281,11 @@ export function ProductDetails() {
               </span>
             </div>
 
-            <h1 className="text-4xl md:text-5xl font-black text-gray-900 dark:text-white mb-4 leading-tight tracking-tight">
+            <h1 className="text-2xl sm:text-4xl md:text-5xl font-black text-gray-900 dark:text-white mb-4 leading-tight tracking-tight">
               {product.name}
             </h1>
 
-            <div className="flex items-center space-x-4 mb-8">
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4 mb-6 sm:mb-8">
               <div className="flex bg-amber-50 dark:bg-amber-900/10 px-3 py-1.5 rounded-xl border border-amber-100 dark:border-amber-900/20">
                 {[...Array(5)].map((_, i) => (
                   <Star
@@ -287,112 +298,121 @@ export function ProductDetails() {
               <span className="text-xs font-bold text-gray-400 dark:text-gray-600 uppercase tracking-widest">{product.review_count} Verified Stories</span>
             </div>
 
-            <div className="flex items-baseline space-x-4 mb-10">
+            <div className="flex flex-wrap items-baseline gap-3 sm:gap-4 mb-8 sm:mb-10">
               {product.sale_price ? (
                 <>
-                  <span className="text-5xl font-black text-rose-600 tracking-tighter">{formatNaira(product.sale_price)}</span>
-                  <span className="text-2xl text-gray-400 dark:text-gray-600 line-through font-bold tracking-tight">{formatNaira(product.price)}</span>
+                  <span className="text-3xl sm:text-5xl font-black text-rose-600 tracking-tighter">{formatNaira(product.sale_price)}</span>
+                  <span className="text-lg sm:text-2xl text-gray-400 dark:text-gray-600 line-through font-bold tracking-tight">{formatNaira(product.price)}</span>
                 </>
               ) : (
-                <span className="text-5xl font-black text-gray-900 dark:text-white tracking-tighter">{formatNaira(product.price)}</span>
+                <span className="text-3xl sm:text-5xl font-black text-gray-900 dark:text-white tracking-tighter">{formatNaira(product.price)}</span>
               )}
             </div>
 
             {/* Inventory Status */}
-            <div className="mb-10 p-5 bg-gray-50 dark:bg-gray-900 rounded-[32px] border border-gray-100 dark:border-gray-800 inline-block">
+            <div className="mb-10 p-5 bg-gray-50 dark:bg-gray-900 rounded-3xl border border-gray-200 dark:border-gray-800 inline-block">
               {isOutOfStock ? (
-                <div className="flex items-center text-rose-600 font-black text-xs uppercase tracking-widest">
-                  <div className="w-2.5 h-2.5 bg-rose-600 rounded-full mr-3" />
+                <div className="flex items-center text-rose-700 dark:text-rose-400 font-extrabold text-xs uppercase tracking-wider">
+                  <div className="w-2.5 h-2.5 bg-rose-600 rounded-full mr-3" aria-hidden="true" />
                   Currently Out of Stock
                 </div>
               ) : (
-                <div className="space-y-2">
-                  <div className="flex items-center text-green-600 font-black text-xs uppercase tracking-widest">
-                    <div className="w-2.5 h-2.5 bg-green-600 rounded-full mr-3 animate-ping" />
+                <div className="space-y-2.5">
+                  <div className="flex items-center text-green-700 dark:text-green-400 font-extrabold text-xs uppercase tracking-wider">
+                    <div className="w-2.5 h-2.5 bg-green-600 rounded-full mr-3" aria-hidden="true" />
                     Available In Store
                   </div>
                   {product.stock_quantity !== undefined && product.stock_quantity <= 5 && (
-                    <div className="flex items-center text-rose-500 text-[10px] font-black uppercase tracking-widest animate-pulse">
-                      <AlertTriangle className="w-3.5 h-3.5 mr-2" />
-                      Limited Stock: {product.stock_quantity} left
+                    <div className="inline-flex items-center bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200 border border-amber-400 dark:border-amber-700 px-3 py-1.5 rounded-xl text-xs font-extrabold">
+                      <AlertTriangle className="w-4 h-4 mr-2 shrink-0" aria-hidden="true" />
+                      Low Stock Alert: Only {product.stock_quantity} left
                     </div>
                   )}
                 </div>
               )}
             </div>
 
-            <div className="mb-10 text-gray-500 dark:text-gray-400 font-medium leading-relaxed max-w-xl">
+            <div className="mb-10 text-gray-700 dark:text-gray-300 font-medium leading-relaxed max-w-xl">
               {product.description}
             </div>
 
             {/* Actions */}
               <div className="flex flex-wrap items-center gap-4">
-                <div className="flex items-center bg-gray-50 dark:bg-gray-800 rounded-[24px] p-2 border border-gray-100 dark:border-gray-700">
+                <div className="flex items-center bg-gray-100 dark:bg-gray-800 rounded-2xl p-1.5 border border-gray-200 dark:border-gray-700">
                   <motion.button
+                    type="button"
                     whileTap={{ scale: 0.9 }}
+                    aria-label="Decrease quantity"
                     onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                    className="w-12 h-12 flex items-center justify-center hover:bg-white dark:hover:bg-gray-900 rounded-2xl transition-all font-bold"
+                    className="w-11 h-11 flex items-center justify-center hover:bg-white dark:hover:bg-gray-900 rounded-xl transition-all font-bold"
                   >
-                    <Minus className="w-4 h-4 text-gray-900 dark:text-white" />
+                    <Minus className="w-4 h-4 text-gray-900 dark:text-white" aria-hidden="true" />
                   </motion.button>
-                  <div className="w-12 text-center font-black text-gray-900 dark:text-white text-lg">
+                  <div aria-live="polite" className="w-11 text-center font-black text-gray-900 dark:text-white text-lg">
                     {quantity}
                   </div>
                   <motion.button
+                    type="button"
                     whileTap={{ scale: 0.9 }}
+                    aria-label="Increase quantity"
                     onClick={() => setQuantity(quantity + 1)}
-                    className="w-12 h-12 flex items-center justify-center hover:bg-white dark:hover:bg-gray-900 rounded-2xl transition-all font-bold"
+                    className="w-11 h-11 flex items-center justify-center hover:bg-white dark:hover:bg-gray-900 rounded-xl transition-all font-bold"
                   >
-                    <Plus className="w-4 h-4 text-gray-900 dark:text-white" />
+                    <Plus className="w-4 h-4 text-gray-900 dark:text-white" aria-hidden="true" />
                   </motion.button>
                 </div>
 
                 <motion.button
-                  whileHover={{ scale: 1.02 }}
+                  type="button"
+                  whileHover={{ scale: 1.01 }}
                   whileTap={{ scale: 0.98 }}
                   onClick={handleAddToCart}
                   disabled={isOutOfStock}
-                  className="flex-1 min-w-[200px] h-16 bg-gray-900 dark:bg-white text-white dark:text-gray-900 rounded-[24px] font-black text-lg shadow-2xl transition-all flex items-center justify-center gap-3 disabled:opacity-50"
+                  className="flex-1 min-w-0 sm:min-w-[200px] h-14 sm:h-16 bg-primary text-primary-foreground hover:bg-primary/90 rounded-2xl font-black text-base shadow-xl transition-all flex items-center justify-center gap-3 disabled:opacity-50 px-5"
                 >
-                  <ShoppingCart className="w-6 h-6" />
-                  {isOutOfStock ? 'Sold Out' : 'Add to Collection'}
+                  <ShoppingCart className="w-5 h-5" aria-hidden="true" />
+                  {isOutOfStock ? 'Sold Out' : 'Add to Cart'}
                 </motion.button>
 
                 <div className="flex gap-3">
-                    <motion.button 
-                    whileHover={{ scale: 1.1 }}
-                    whileTap={{ scale: 0.9 }}
+                    <motion.button
+                    type="button"
+                    whileHover={{ scale: 1.05 }}
+                    whileTap={{ scale: 0.95 }}
                     onClick={handleCompare}
+                    aria-label="Compare product"
                     title="Compare"
-                    className="w-16 h-16 flex items-center justify-center bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-[24px] transition-colors border border-gray-100 dark:border-gray-800 text-gray-400 dark:text-gray-500 shadow-sm"
+                    className="w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-2xl transition-colors border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 shadow-sm"
                     >
-                    <Layers className="w-6 h-6" />
+                    <Layers className="w-5 h-5" aria-hidden="true" />
                     </motion.button>
 
-                    <motion.button 
-                    whileHover={{ scale: 1.1 }}
-                    whileTap={{ scale: 0.9 }}
+                    <motion.button
+                    type="button"
+                    whileHover={{ scale: 1.05 }}
+                    whileTap={{ scale: 0.95 }}
                     onClick={handleWishlistToggle}
-                    className={`w-16 h-16 flex items-center justify-center rounded-[24px] border-2 transition-all shadow-sm ${wishlisted ? 'bg-rose-50 dark:bg-rose-900/20 border-rose-100 dark:border-rose-900/30 text-rose-500' : 'bg-white dark:bg-gray-900 border-gray-100 dark:border-gray-800 text-gray-400 dark:text-gray-500 hover:border-gray-200'}`}
+                    aria-label={wishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
+                    className={`w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center rounded-2xl border-2 transition-all shadow-sm ${wishlisted ? 'bg-rose-50 dark:bg-rose-900/20 border-rose-300 dark:border-rose-700 text-rose-600' : 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-gray-300'}`}
                     >
-                    <Heart className={`w-6 h-6 ${wishlisted ? 'fill-current' : ''}`} />
+                    <Heart className={`w-5 h-5 ${wishlisted ? 'fill-current' : ''}`} aria-hidden="true" />
                     </motion.button>
                 </div>
               </div>
 
             {/* Trust Badges */}
-            <div className="grid grid-cols-3 gap-6 pt-12 border-t border-gray-100 dark:border-gray-800 mt-12">
-              <div className="text-center group">
-                <div className="text-gray-400 dark:text-gray-500 group-hover:text-primary transition-colors text-[10px] font-black uppercase tracking-[0.2em]">Fast Delivery</div>
-                <div className="text-[10px] text-gray-300 dark:text-gray-700 font-bold uppercase mt-1">Nigeria Wide</div>
+            <div className="grid grid-cols-3 gap-4 pt-10 border-t border-gray-200 dark:border-gray-800 mt-10">
+              <div className="text-center">
+                <div className="text-gray-800 dark:text-gray-200 text-xs font-extrabold uppercase tracking-wider">Fast Delivery</div>
+                <div className="text-xs text-gray-600 dark:text-gray-400 font-medium mt-1">Begoro &amp; Beyond</div>
               </div>
-              <div className="text-center group border-x border-gray-100 dark:border-gray-800">
-                <div className="text-gray-400 dark:text-gray-500 group-hover:text-primary transition-colors text-[10px] font-black uppercase tracking-[0.2em]">Authentic</div>
-                <div className="text-[10px] text-gray-300 dark:text-gray-700 font-bold uppercase mt-1">100% Genuine</div>
+              <div className="text-center border-x border-gray-200 dark:border-gray-800">
+                <div className="text-gray-800 dark:text-gray-200 text-xs font-extrabold uppercase tracking-wider">Authentic</div>
+                <div className="text-xs text-gray-600 dark:text-gray-400 font-medium mt-1">Quality Checked</div>
               </div>
-              <div className="text-center group">
-                <div className="text-gray-400 dark:text-gray-500 group-hover:text-primary transition-colors text-[10px] font-black uppercase tracking-[0.2em]">Support</div>
-                <div className="text-[10px] text-gray-300 dark:text-gray-700 font-bold uppercase mt-1">Active 24/7</div>
+              <div className="text-center">
+                <div className="text-gray-800 dark:text-gray-200 text-xs font-extrabold uppercase tracking-wider">Support</div>
+                <div className="text-xs text-gray-600 dark:text-gray-400 font-medium mt-1">WhatsApp Help</div>
               </div>
             </div>
           </div>
@@ -419,7 +439,7 @@ export function ProductDetails() {
         <RecentlyViewed />
 
         {/* Reviews Section */}
-        <div className="mt-32 bg-gray-50/50 dark:bg-gray-900/30 rounded-[60px] p-8 lg:p-20 border border-gray-100 dark:border-gray-800">
+        <div className="mt-16 sm:mt-24 lg:mt-32 bg-gray-50/50 dark:bg-gray-900/30 rounded-3xl sm:rounded-[48px] lg:rounded-[60px] p-5 sm:p-8 lg:p-20 border border-gray-100 dark:border-gray-800">
           <div className="grid lg:grid-cols-3 gap-16 lg:gap-24">
             <div className="lg:col-span-1">
               <h3 className="text-4xl font-black text-gray-900 dark:text-white mb-8 tracking-tighter">Customer Stories</h3>
@@ -446,18 +466,19 @@ export function ProductDetails() {
                       </div>
                       <textarea
                         rows={4}
-                        className="w-full px-5 py-4 bg-gray-50 dark:bg-gray-800 rounded-3xl border-none focus:bg-white dark:focus:bg-gray-950 focus:ring-4 focus:ring-primary/5 transition-all text-sm font-bold placeholder:text-gray-300 dark:placeholder:text-gray-700"
+                        aria-label="Write your review"
+                        className="w-full px-5 py-4 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white rounded-3xl border border-gray-200 dark:border-gray-700 focus:bg-white dark:focus:bg-gray-950 focus:ring-2 focus:ring-primary/30 transition-all text-sm font-medium placeholder:text-gray-500 dark:placeholder:text-gray-400"
                         placeholder="Tell others what you love about this item..."
                         value={reviewBody}
                         onChange={e => setReviewBody(e.target.value)}
                       />
-                      <motion.button 
-                        whileHover={{ scale: 1.05 }}
-                        whileTap={{ scale: 0.95 }}
-                        type="submit" 
-                        className="w-full py-4 bg-gray-900 dark:bg-white text-white dark:text-gray-900 rounded-[24px] hover:bg-primary dark:hover:bg-primary dark:hover:text-white font-black transition-all shadow-xl"
+                      <motion.button
+                        whileHover={{ scale: 1.02 }}
+                        whileTap={{ scale: 0.98 }}
+                        type="submit"
+                        className="w-full py-4 bg-primary text-primary-foreground rounded-2xl hover:bg-primary/90 font-black transition-all shadow-lg"
                       >
-                        Publish Story
+                        Publish Review
                       </motion.button>
                     </form>
                    </div>
@@ -488,13 +509,13 @@ export function ProductDetails() {
                         </div>
                       </div>
                       <p className="text-gray-500 dark:text-gray-400 font-medium text-sm leading-relaxed">{rev.body}</p>
-                      <div className="text-[10px] font-black text-gray-300 dark:text-gray-700 uppercase tracking-widest pt-2">Verified Purchase</div>
+                      <div className="text-[10px] font-black text-emerald-700 dark:text-emerald-400 uppercase tracking-widest pt-2">Verified Purchase</div>
                     </div>
                   </motion.div>
                 )) : (
-                  <div className="bg-white dark:bg-gray-900 p-20 rounded-[60px] text-center border-2 border-dashed border-gray-100 dark:border-gray-800">
-                    <Star className="w-16 h-16 text-gray-100 dark:text-gray-800 mx-auto mb-6" />
-                    <p className="text-gray-400 dark:text-gray-600 font-black italic uppercase tracking-widest text-sm">Be the first to tell your story.</p>
+                  <div className="bg-white dark:bg-gray-900 p-20 rounded-[60px] text-center border-2 border-dashed border-gray-200 dark:border-gray-700">
+                    <Star className="w-16 h-16 text-gray-300 dark:text-gray-600 mx-auto mb-6" />
+                    <p className="text-gray-500 dark:text-gray-400 font-black italic uppercase tracking-widest text-sm">Be the first to tell your story.</p>
                   </div>
                 )}
               </div>
