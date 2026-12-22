@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from 'react-router';
-import { ShoppingCart, Menu, X, Search, Heart, User as UserIcon, Zap, Download } from 'lucide-react';
+import { ShoppingCart, Menu, X, Search, Heart, User as UserIcon, Zap } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
 import { useAuth } from '../context/AuthContext';
@@ -8,7 +8,7 @@ import { useState, useEffect, useRef } from 'react';
 import { fetchProducts } from '../../lib/api';
 import { formatNaira } from '../../lib/utils';
 import { useSiteSettings } from '../context/SiteSettingsContext';
-import { usePWAInstall } from '../hooks/usePWAInstall';
+import { PWAInstallButton } from './PWAInstallButton';
 import { safeImageSrc } from '../../lib/security';
 
 import {
@@ -23,7 +23,6 @@ export function Navbar() {
   const location = useLocation();
   const navigate = useNavigate();
   const settings = useSiteSettings();
-  const { isInstallable, promptInstall } = usePWAInstall();
   const { cartCount } = useCart();
   const { wishlist } = useWishlist();
   const { user, signOut } = useAuth();
@@ -182,16 +181,7 @@ export function Navbar() {
           {/* Right Section */}
           <div className="flex items-center space-x-3 shrink-0">
             {/* PWA Install Button */}
-            {isInstallable && (
-              <button
-                type="button"
-                onClick={promptInstall}
-                className="hidden xl:flex items-center gap-2 px-4 py-2 bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground transition-all rounded-full text-xs font-bold uppercase tracking-wider shadow-sm border border-primary/25 group"
-              >
-                <Download className="w-4 h-4 group-hover:animate-bounce" aria-hidden="true" />
-                <span>Install App</span>
-              </button>
-            )}
+            <PWAInstallButton variant="navbar" />
 
             {/* Wishlist */}
             <Link
@@ -296,9 +286,9 @@ export function Navbar() {
               placeholder="Search products..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white focus:outline-none focus:border-primary transition-colors text-sm"
+              className="w-full pl-10 pr-4 py-2 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white placeholder:text-gray-500 dark:placeholder:text-gray-400 focus:bg-white dark:focus:bg-gray-900 focus:outline-none focus:border-primary transition-colors text-sm"
             />
-            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-gray-500 dark:text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
           </form>
           
           {showSuggestions && suggestions.length > 0 && (
@@ -342,11 +332,14 @@ export function Navbar() {
                 <Link
                   to="/login"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="px-4 py-3 rounded-xl text-primary font-medium hover:bg-gray-50 transition-colors"
+                  className="px-4 py-3 rounded-xl text-primary font-semibold hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
                 >
                   Login / Register
                 </Link>
               )}
+              <div className="pt-2">
+                <PWAInstallButton variant="menu" onAction={() => setMobileMenuOpen(false)} />
+              </div>
             </div>
           </div>
         )}

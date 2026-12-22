@@ -5,6 +5,7 @@ import { subscribeNewsletter } from '../../lib/api';
 import { toast } from 'sonner';
 import { useSiteSettings, useCategories } from '../context/SiteSettingsContext';
 import { safeHref, safeImageSrc, sanitizeWhatsAppNumber } from '../../lib/security';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export function Footer() {
   const settings = useSiteSettings();
@@ -92,6 +93,7 @@ export function Footer() {
               <li><Link to="/track-order" className="text-gray-600 dark:text-gray-300 hover:text-primary dark:hover:text-blue-400 transition-colors">Track Order</Link></li>
               <li><Link to="/login" className="text-gray-600 dark:text-gray-300 hover:text-primary dark:hover:text-blue-400 transition-colors">My Account</Link></li>
               <li><Link to="/cart" className="text-gray-600 dark:text-gray-300 hover:text-primary dark:hover:text-blue-400 transition-colors">Shopping Cart</Link></li>
+              <li><PWAInstallButton variant="footer" /></li>
             </ul>
           </div>
 

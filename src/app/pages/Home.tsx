@@ -14,7 +14,6 @@ import {
   Headphones,
   Star,
   Mail,
-  X,
   Package,
   CreditCard,
   Award,
@@ -34,9 +33,8 @@ import {
   parseTestimonialsJson,
 } from '../context/SiteSettingsContext';
 import { setMetaTags } from '../../lib/seo';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion } from 'motion/react';
 import { toast } from 'sonner';
-import { usePWAInstall } from '../hooks/usePWAInstall';
 import { supabase } from '../../lib/supabase';
 import { safeImageSrc } from '../../lib/security';
 
@@ -74,13 +72,11 @@ const featureColors = [
 export function Home() {
   const settings = useSiteSettings();
   const categoriesDb = useCategories();
-  const { isInstallable, promptInstall } = usePWAInstall();
 
   const [featuredProducts, setFeaturedProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterLoading, setNewsletterLoading] = useState(false);
-  const [showPWAPopup, setShowPWAPopup] = useState(false);
 
   const heroTextRef = useRef<HTMLHeadingElement>(null);
   const heroSectionRef = useRef<HTMLDivElement>(null);
@@ -92,14 +88,6 @@ export function Home() {
         settings.banner_subtext ||
         'Discover everyday essentials, gadgets, and home items at Lima Essential Variety Store.',
     });
-
-    const hasSeenPopup = localStorage.getItem('lima_pwa_popup_seen');
-    let pwaTimer: ReturnType<typeof setTimeout> | undefined;
-    if (!hasSeenPopup) {
-      pwaTimer = setTimeout(() => {
-        setShowPWAPopup(true);
-      }, 3000);
-    }
 
     const loadFeatured = () => {
       fetchProducts({ limit: 8 })
@@ -128,7 +116,6 @@ export function Home() {
     }
 
     return () => {
-      if (pwaTimer) clearTimeout(pwaTimer);
       supabase.removeChannel(productsChannel);
       ScrollTrigger.getAll().forEach((t) => t.kill());
     };
@@ -149,15 +136,9 @@ export function Home() {
     }
   };
 
-  const closePWAPopup = () => {
-    localStorage.setItem('lima_pwa_popup_seen', 'true');
-    setShowPWAPopup(false);
-  };
-
   const features = parseFeaturesJson(settings.features_json);
   const testimonials = parseTestimonialsJson(settings.testimonials_json);
   const heroImgSrc = safeImageSrc(settings.hero_image_url);
-  const logoSrc = safeImageSrc(settings.logo_url, '/lima-logo.jpg');
 
   const displayCategories =
     categoriesDb.length > 0
@@ -174,70 +155,6 @@ export function Home() {
 
   return (
     <div className="min-h-screen pb-10 bg-white dark:bg-gray-950 selection:bg-primary selection:text-primary-foreground">
-      {/* PWA Install Popup */}
-      <AnimatePresence>
-        {showPWAPopup && isInstallable && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.94, y: 20 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.94, y: 20 }}
-            className="fixed bottom-24 md:bottom-12 left-4 right-4 md:left-auto md:right-12 md:w-96 z-[200] bg-white dark:bg-gray-900 rounded-3xl shadow-[0_32px_80px_rgba(0,0,0,0.2)] border border-gray-200 dark:border-gray-700 p-6 sm:p-7 overflow-hidden"
-          >
-            <button
-              type="button"
-              onClick={closePWAPopup}
-              aria-label="Dismiss install prompt"
-              className="absolute top-4 right-4 p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-            >
-              <X className="w-5 h-5 text-gray-600 dark:text-gray-300" aria-hidden="true" />
-            </button>
-            <div className="flex items-center gap-4 mb-5">
-              {logoSrc ? (
-                <img
-                  src={logoSrc}
-                  alt={settings.logo_text}
-                  className="w-14 h-14 rounded-2xl object-contain bg-white border border-gray-200 p-1 shadow-sm"
-                />
-              ) : (
-                <div className="w-14 h-14 bg-primary rounded-2xl flex items-center justify-center text-primary-foreground font-black text-2xl shadow-md">
-                  {settings.logo_text.charAt(0)}
-                </div>
-              )}
-              <div>
-                <h4 className="text-base font-black text-gray-900 dark:text-white tracking-tight">
-                  Install {settings.logo_text}
-                </h4>
-                <p className="text-xs font-medium text-gray-600 dark:text-gray-300">
-                  Quick access right from your home screen
-                </p>
-              </div>
-            </div>
-            <p className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed mb-6">
-              Browse essentials faster, track orders anytime, and get instant updates on seasonal sales.
-            </p>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  promptInstall();
-                  closePWAPopup();
-                }}
-                className="flex-1 py-3 bg-primary text-primary-foreground rounded-2xl font-bold text-xs uppercase tracking-wider hover:bg-primary/90 transition-colors shadow-md"
-              >
-                Install App
-              </button>
-              <button
-                type="button"
-                onClick={closePWAPopup}
-                className="flex-1 py-3 border border-gray-300 dark:border-gray-700 rounded-2xl font-bold text-xs uppercase tracking-wider text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
-              >
-                Maybe Later
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       {/* Hero Section */}
       <section
         ref={heroSectionRef}

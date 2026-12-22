@@ -7,6 +7,8 @@ import { BottomTabBar } from './BottomTabBar';
 import { MaintenancePage } from './MaintenancePage';
 import { AnimatePresence, motion } from 'motion/react';
 import { useSiteSettings } from '../context/SiteSettingsContext';
+import { PWAInstallButton } from './PWAInstallButton';
+import { OfflineIndicator } from './OfflineIndicator';
 
 export function Layout() {
   const location = useLocation();
@@ -48,6 +50,8 @@ export function Layout() {
       </main>
       <Footer />
       <WhatsAppButton />
+      <PWAInstallButton variant="banner" />
+      <OfflineIndicator />
       <BottomTabBar />
     </div>
   );
