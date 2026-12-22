@@ -326,16 +326,130 @@ export async function updateUserProfileDetails(
   return data;
 }
 
-// Reviews
-export async function submitReview(reviewData: any) {
-  const { error } = await supabase.from('reviews').insert([reviewData]);
-  if (error) throw error;
+// Reviews & Testimonials Moderation
+export type ReviewStatus = 'pending' | 'approved' | 'rejected';
+
+export interface ReviewRecord {
+  id: string;
+  product_id: string | null;
+  customer_id: string | null;
+  customer_name: string | null;
+  rating: number;
+  body: string;
+  status: ReviewStatus;
+  show_on_home: boolean;
+  reviewed_at?: string | null;
+  created_at: string;
+  product?: { id: string; name: string } | null;
 }
 
-export async function fetchReviews(productId: string) {
-  const { data, error } = await supabase.from('reviews').select('*').eq('product_id', productId).order('created_at', { ascending: false });
+export async function submitReview(reviewData: {
+  product_id: string | null;
+  customer_id: string;
+  customer_name: string;
+  rating: number;
+  body: string;
+}) {
+  // Always submit into pending moderation queue (DB trigger also enforces this)
+  const payload = {
+    product_id: reviewData.product_id ?? null,
+    customer_id: reviewData.customer_id,
+    customer_name: (reviewData.customer_name || 'Customer').trim().slice(0, 80),
+    rating: Math.min(5, Math.max(1, Math.round(Number(reviewData.rating) || 5))),
+    body: reviewData.body.trim(),
+    status: 'pending' as ReviewStatus,
+    show_on_home: false,
+  };
+  const { data, error } = await supabase
+    .from('reviews')
+    .insert([payload])
+    .select('id')
+    .single();
   if (error) throw error;
   return data;
+}
+
+export async function fetchReviews(productId: string): Promise<ReviewRecord[]> {
+  // RLS returns approved reviews to all shoppers plus the signed-in author's own pending review
+  const { data, error } = await supabase
+    .from('reviews')
+    .select('*')
+    .eq('product_id', productId)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return (data || []) as ReviewRecord[];
+}
+
+export async function fetchAllReviews(): Promise<ReviewRecord[]> {
+  const { data, error } = await supabase
+    .from('reviews')
+    .select('*, product:products(id, name)')
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return (data || []) as ReviewRecord[];
+}
+
+export async function fetchApprovedTestimonials(options: {
+  featuredOnly?: boolean;
+  limit?: number;
+} = {}): Promise<ReviewRecord[]> {
+  let query = supabase
+    .from('reviews')
+    .select('*, product:products(id, name)')
+    .eq('status', 'approved')
+    .order('created_at', { ascending: false });
+
+  if (options.featuredOnly) {
+    query = query.eq('show_on_home', true);
+  }
+  if (options.limit) {
+    query = query.limit(options.limit);
+  }
+
+  const { data, error } = await query;
+  if (error) throw error;
+  return (data || []) as ReviewRecord[];
+}
+
+export async function moderateReview(
+  id: string,
+  updates: { status?: ReviewStatus; show_on_home?: boolean }
+) {
+  const payload: Record<string, any> = {};
+  if (updates.status !== undefined) {
+    payload.status = updates.status;
+    payload.reviewed_at = new Date().toISOString();
+    if (updates.status !== 'approved') {
+      payload.show_on_home = false;
+    }
+  }
+  if (updates.show_on_home !== undefined && payload.status !== 'pending' && payload.status !== 'rejected') {
+    payload.show_on_home = Boolean(updates.show_on_home);
+  }
+
+  const { data, error } = await supabase
+    .from('reviews')
+    .update(payload)
+    .eq('id', id)
+    .select('id, status, show_on_home, reviewed_at')
+    .single();
+  if (error) throw error;
+  if (!data) {
+    throw new Error('Review could not be updated. Check admin permissions in Supabase.');
+  }
+  return data;
+}
+
+export async function deleteReview(id: string) {
+  const { data, error } = await supabase
+    .from('reviews')
+    .delete()
+    .eq('id', id)
+    .select('id');
+  if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error('Review was not deleted. Check admin permissions in Supabase.');
+  }
 }
 
 // Marketing & Contact

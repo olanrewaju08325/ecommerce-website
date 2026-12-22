@@ -332,6 +332,12 @@ function createInMemorySupabaseClient(): SupabaseClient {
         const admin = getTable('profiles').find((p) => p.id === copy.admin_id);
         copy.admin = admin ? { full_name: admin.full_name } : null;
       }
+      if (this.tableName === 'reviews' && this.selectCols.includes('products')) {
+        const prod = copy.product_id
+          ? getTable('products').find((p) => p.id === copy.product_id)
+          : null;
+        copy.product = prod ? { id: prod.id, name: prod.name } : null;
+      }
       return copy;
     }
 

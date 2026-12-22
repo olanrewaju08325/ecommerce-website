@@ -179,14 +179,15 @@ export function ProductDetails() {
         customer_id: user.id,
         customer_name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'Customer',
         rating: reviewRating,
-        body: reviewBody,
+        body: reviewBody.trim(),
       });
-      toast.success('Review submitted successfully!');
+      toast.success('Thank you! Your review was submitted and is awaiting approval.');
       setReviewBody('');
+      setReviewRating(5);
       const updated = await fetchReviews(product.id);
       setReviews(updated);
-    } catch {
-      toast.error('Failed to submit review');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to submit review');
     }
   };
 
@@ -478,8 +479,11 @@ export function ProductDetails() {
                         type="submit"
                         className="w-full py-4 bg-primary text-primary-foreground rounded-2xl hover:bg-primary/90 font-black transition-all shadow-lg"
                       >
-                        Publish Review
+                        Submit Review
                       </motion.button>
+                      <p className="text-xs text-gray-600 dark:text-gray-400 text-center font-medium">
+                        Reviews are checked by our team before appearing publicly.
+                      </p>
                     </form>
                    </div>
                 )}
@@ -499,17 +503,24 @@ export function ProductDetails() {
                     <div className="w-14 h-14 rounded-2xl bg-primary/5 dark:bg-primary/10 flex items-center justify-center shrink-0 border border-primary/10">
                       <span className="text-primary font-black text-xl">{(rev.customer_name || 'C').charAt(0).toUpperCase()}</span>
                     </div>
-                    <div className="space-y-3">
-                      <div className="flex flex-wrap items-center gap-4">
-                        <span className="font-black text-gray-900 dark:text-white text-lg">{rev.customer_name || 'Anonymous Lover'}</span>
-                        <div className="flex bg-gray-50 dark:bg-gray-800 px-3 py-1 rounded-full">
+                    <div className="space-y-3 min-w-0">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="font-black text-gray-900 dark:text-white text-lg">{rev.customer_name || 'Customer'}</span>
+                        <div className="flex bg-gray-100 dark:bg-gray-800 px-3 py-1 rounded-full" aria-label={`Rated ${rev.rating} out of 5 stars`}>
                            {[...Array(5)].map((_, i) => (
-                             <Star key={i} className={`w-3 h-3 ${i < rev.rating ? 'fill-amber-400 text-amber-400' : 'text-gray-200 dark:text-gray-700'}`} />
+                             <Star key={i} className={`w-3 h-3 ${i < rev.rating ? 'fill-amber-400 text-amber-500' : 'text-gray-300 dark:text-gray-600'}`} aria-hidden="true" />
                            ))}
                         </div>
+                        {rev.status === 'pending' && (
+                          <span className="px-2.5 py-1 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 text-[11px] font-bold">
+                            Pending approval (only visible to you)
+                          </span>
+                        )}
                       </div>
-                      <p className="text-gray-500 dark:text-gray-400 font-medium text-sm leading-relaxed">{rev.body}</p>
-                      <div className="text-[10px] font-black text-emerald-700 dark:text-emerald-400 uppercase tracking-widest pt-2">Verified Purchase</div>
+                      <p className="text-gray-700 dark:text-gray-300 font-medium text-sm leading-relaxed break-words">{rev.body}</p>
+                      <div className="text-[11px] font-extrabold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider pt-1">
+                        {rev.status === 'pending' ? 'Submitted for Review' : 'Approved Review'}
+                      </div>
                     </div>
                   </motion.div>
                 )) : (

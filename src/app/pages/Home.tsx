@@ -22,7 +22,7 @@ import {
 import { ProductCard } from '../components/ProductCard';
 import { RecentlyViewed } from '../components/RecentlyViewed';
 import { Product } from '../data/products';
-import { fetchProducts, subscribeNewsletter } from '../../lib/api';
+import { fetchProducts, fetchApprovedTestimonials, subscribeNewsletter, type ReviewRecord } from '../../lib/api';
 import { useEffect, useState, useRef } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
@@ -74,6 +74,7 @@ export function Home() {
   const categoriesDb = useCategories();
 
   const [featuredProducts, setFeaturedProducts] = useState<Product[]>([]);
+  const [featuredTestimonials, setFeaturedTestimonials] = useState<ReviewRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterLoading, setNewsletterLoading] = useState(false);
@@ -98,12 +99,25 @@ export function Home() {
         .finally(() => setLoading(false));
     };
 
+    const loadFeaturedTestimonials = () => {
+      fetchApprovedTestimonials({ featuredOnly: true, limit: 6 })
+        .then((rows) => setFeaturedTestimonials(rows))
+        .catch(() => {
+          // Gracefully fall back to settings.testimonials_json before Section 14 SQL is run
+          setFeaturedTestimonials([]);
+        });
+    };
+
     loadFeatured();
+    loadFeaturedTestimonials();
 
     const productsChannel = supabase
       .channel('home-products-realtime')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => {
         loadFeatured();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'reviews' }, () => {
+        loadFeaturedTestimonials();
       })
       .subscribe();
 
@@ -137,7 +151,16 @@ export function Home() {
   };
 
   const features = parseFeaturesJson(settings.features_json);
-  const testimonials = parseTestimonialsJson(settings.testimonials_json);
+  const fallbackTestimonials = parseTestimonialsJson(settings.testimonials_json);
+  const testimonials =
+    featuredTestimonials.length > 0
+      ? featuredTestimonials.map((r) => ({
+          name: r.customer_name || 'Verified Customer',
+          role: r.product?.name || 'Verified Customer',
+          body: r.body,
+          rate: Math.min(5, Math.max(1, Number(r.rating || 5))),
+        }))
+      : fallbackTestimonials;
   const heroImgSrc = safeImageSrc(settings.hero_image_url);
 
   const displayCategories =
@@ -402,6 +425,15 @@ export function Home() {
                   </div>
                 </div>
               ))}
+            </div>
+            <div className="mt-10 sm:mt-12 text-center">
+              <Link
+                to="/testimonials"
+                className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-2xl bg-gray-900 dark:bg-white text-white dark:text-gray-950 text-xs font-extrabold uppercase tracking-wider hover:bg-primary hover:text-primary-foreground dark:hover:bg-primary dark:hover:text-primary-foreground transition-all shadow-md group"
+              >
+                All Testimonials
+                <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" aria-hidden="true" />
+              </Link>
             </div>
           </div>
         </section>

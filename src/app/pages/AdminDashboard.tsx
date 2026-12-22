@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { LayoutDashboard, Package, Plus, Settings as SettingsIcon, LogOut, Trash2, ShoppingBag, Edit, Mail, MessageSquare, Percent, TrendingUp, DollarSign, Users, Eye, Image as ImageIcon, Zap, CheckCircle, AlertTriangle, Menu, X, Bell, Star, ChevronDown, RefreshCcw, Quote, Truck, Sparkles, LayoutTemplate, FileImage, RotateCcw, Download } from 'lucide-react';
 import { WhatsAppIcon } from '../components/WhatsAppIcon';
 import { useAuth } from '../context/AuthContext';
-import { fetchProducts, createProduct, deleteProduct, fetchAllOrders, updateOrderStatus, updateOrderPaymentStatus, updateProduct, fetchSiteSettings, updateSiteSettings, fetchDiscountCodes, toggleDiscountCode, createDiscountCode, deleteDiscountCode, fetchNewsletterSubscribers, fetchContactMessages, markContactMessageRead, fetchRevenueData, uploadProductImage, uploadSiteAsset, createCategory, deleteCategory, getSignedReceiptUrl } from '../../lib/api';
+import { fetchProducts, createProduct, deleteProduct, fetchAllOrders, updateOrderStatus, updateOrderPaymentStatus, updateProduct, fetchSiteSettings, updateSiteSettings, fetchDiscountCodes, toggleDiscountCode, createDiscountCode, deleteDiscountCode, fetchNewsletterSubscribers, fetchContactMessages, markContactMessageRead, fetchRevenueData, uploadProductImage, uploadSiteAsset, createCategory, deleteCategory, getSignedReceiptUrl, fetchAllReviews, moderateReview, deleteReview, type ReviewRecord, type ReviewStatus } from '../../lib/api';
 import { Product } from '../data/products';
 import { toast } from 'sonner';
 import { formatNaira } from '../../lib/utils';
@@ -16,13 +16,14 @@ import { AdminShippingPaymentPanel } from '../components/AdminShippingPaymentPan
 import { AdminLandingEditor } from '../components/AdminLandingEditor';
 import { safeImageSrc, getAccessibleForeground, sanitizeWhatsAppNumber } from '../../lib/security';
 
-type AdminView = 'dashboard' | 'add-product' | 'manage-products' | 'orders' | 'discounts' | 'shipping-payment' | 'newsletter' | 'messages' | 'settings' | 'branding' | 'landing' | 'categories' | 'customers';
+type AdminView = 'dashboard' | 'add-product' | 'manage-products' | 'orders' | 'discounts' | 'shipping-payment' | 'newsletter' | 'messages' | 'reviews' | 'settings' | 'branding' | 'landing' | 'categories' | 'customers';
 
 type PendingDelete =
   | { kind: 'product'; id: string; name: string }
   | { kind: 'bulk-products'; ids: string[]; name: string }
   | { kind: 'discount'; id: string; name: string }
-  | { kind: 'category'; id: string; name: string };
+  | { kind: 'category'; id: string; name: string }
+  | { kind: 'review'; id: string; name: string };
 
 function safeFormatDate(value: string | null | undefined, pattern: string, fallback = 'N/A'): string {
   if (!value) return fallback;
@@ -64,6 +65,9 @@ export function AdminDashboard() {
   const [revenueData, setRevenueData] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [customers, setCustomers] = useState<any[]>([]);
+  const [reviews, setReviews] = useState<ReviewRecord[]>([]);
+  const [reviewFilter, setReviewFilter] = useState<'all' | ReviewStatus>('all');
+  const [moderatingReviewId, setModeratingReviewId] = useState<string | null>(null);
   
   const [loading, setLoading] = useState(true);
   const [loadErrors, setLoadErrors] = useState<string[]>([]);
@@ -107,7 +111,7 @@ export function AdminDashboard() {
     try {
       setLoading(true);
       const errors: string[] = [];
-      const [prodRes, ordRes, discRes, subRes, msgRes, settsRes, revRes, catRes, profilesRes] = await Promise.allSettled([
+      const [prodRes, ordRes, discRes, subRes, msgRes, settsRes, revRes, catRes, profilesRes, reviewsRes] = await Promise.allSettled([
         fetchProducts({ limit: 200 }),
         fetchAllOrders(),
         fetchDiscountCodes(),
@@ -116,7 +120,8 @@ export function AdminDashboard() {
         fetchSiteSettings(),
         fetchRevenueData(),
         supabase.from('categories').select('*').order('sort_order', { ascending: true }),
-        supabase.from('profiles').select('*').order('created_at', { ascending: false })
+        supabase.from('profiles').select('*').order('created_at', { ascending: false }),
+        fetchAllReviews()
       ]);
 
       if (prodRes.status === 'fulfilled') setProducts(prodRes.value.data || []);
@@ -146,6 +151,12 @@ export function AdminDashboard() {
         else setCustomers(profilesRes.value.data || []);
       } else {
         errors.push(`Customers: ${profilesRes.reason?.message || 'Failed to load'}`);
+      }
+
+      if (reviewsRes.status === 'fulfilled') {
+        setReviews(reviewsRes.value || []);
+      } else {
+        errors.push(`Reviews: ${reviewsRes.reason?.message || 'Failed to load (run Section 14 SQL migration if needed)'}`);
       }
 
       // Process Revenue for Charts
@@ -409,6 +420,10 @@ export function AdminDashboard() {
         await deleteCategory(pendingDelete.id);
         setCategories(prev => prev.filter(c => c.id !== pendingDelete.id));
         toast.success('Category deleted');
+      } else if (pendingDelete.kind === 'review') {
+        await deleteReview(pendingDelete.id);
+        setReviews(prev => prev.filter(r => r.id !== pendingDelete.id));
+        toast.success('Review deleted');
       }
       setPendingDelete(null);
     } catch (err: any) {
@@ -460,6 +475,34 @@ export function AdminDashboard() {
     setSelectedProductIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   };
 
+  const handleModerateReview = async (
+    id: string,
+    updates: { status?: ReviewStatus; show_on_home?: boolean },
+    successMessage: string
+  ) => {
+    setModeratingReviewId(id);
+    try {
+      const updated = await moderateReview(id, updates);
+      setReviews((prev) =>
+        prev.map((r) =>
+          r.id === id
+            ? {
+                ...r,
+                status: (updated.status ?? r.status) as ReviewStatus,
+                show_on_home: updated.show_on_home ?? r.show_on_home,
+                reviewed_at: updated.reviewed_at ?? r.reviewed_at,
+              }
+            : r
+        )
+      );
+      toast.success(successMessage);
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not update review status.');
+    } finally {
+      setModeratingReviewId(null);
+    }
+  };
+
   const menuItems = [
     { id: 'dashboard' as AdminView, label: 'Analytics', icon: LayoutDashboard },
     { id: 'orders' as AdminView, label: 'Orders', icon: ShoppingBag },
@@ -469,6 +512,7 @@ export function AdminDashboard() {
     { id: 'discounts' as AdminView, label: 'Promotions', icon: Percent },
     { id: 'newsletter' as AdminView, label: 'Subscribers', icon: Mail },
     { id: 'messages' as AdminView, label: 'Support Hub', icon: MessageSquare },
+    { id: 'reviews' as AdminView, label: 'Reviews', icon: Star },
     { id: 'branding' as AdminView, label: 'Branding', icon: ImageIcon },
     { id: 'landing' as AdminView, label: 'Landing Page', icon: LayoutTemplate },
     { id: 'categories' as AdminView, label: 'Categories', icon: Menu },
@@ -481,6 +525,7 @@ export function AdminDashboard() {
   const aov = activeOrders.length > 0 ? totalRevenue / activeOrders.length : 0;
   const pendingOrdersCount = orders.filter(o => o.status === 'pending').length;
   const unreadMessagesCount = messages.filter(m => !m.is_read).length;
+  const pendingReviewsCount = reviews.filter(r => r.status === 'pending').length;
 
   const renderContent = () => {
     if (loading) return (
@@ -1924,6 +1969,234 @@ export function AdminDashboard() {
         );
       }
       
+      case 'reviews': {
+        const counts = {
+          all: reviews.length,
+          pending: reviews.filter((r) => (r.status || 'pending') === 'pending').length,
+          approved: reviews.filter((r) => r.status === 'approved').length,
+          rejected: reviews.filter((r) => r.status === 'rejected').length,
+        };
+        const visibleReviews =
+          reviewFilter === 'all'
+            ? reviews
+            : reviews.filter((r) => (r.status || 'pending') === reviewFilter);
+
+        return (
+          <div className="space-y-8 animate-in fade-in duration-500">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-3xl sm:text-4xl font-black text-gray-900 dark:text-white tracking-tighter">
+                  Reviews &amp; Testimonials
+                </h2>
+                <p className="text-sm text-gray-600 dark:text-gray-300 font-medium mt-1">
+                  Approve great reviews to publish on{' '}
+                  <Link to="/testimonials" target="_blank" rel="noopener noreferrer" className="text-primary dark:text-blue-400 font-bold hover:underline">
+                    /testimonials
+                  </Link>{' '}
+                  or feature them on the landing page. Hidden reviews never appear publicly.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={loadData}
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 text-xs font-extrabold uppercase tracking-wider text-gray-800 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 shrink-0"
+              >
+                <RefreshCcw className="w-4 h-4" aria-hidden="true" />
+                Refresh
+              </button>
+            </div>
+
+            {/* Filter Pills */}
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Filter reviews by status">
+              {([
+                { id: 'all', label: 'All' },
+                { id: 'pending', label: 'Pending' },
+                { id: 'approved', label: 'Approved' },
+                { id: 'rejected', label: 'Hidden / Rejected' },
+              ] as const).map((tab) => {
+                const active = reviewFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setReviewFilter(tab.id)}
+                    className={`px-4 py-2 rounded-full text-xs font-extrabold border transition-all ${
+                      active
+                        ? 'bg-primary text-primary-foreground border-primary shadow-sm'
+                        : 'bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-200 border-gray-300 dark:border-gray-700 hover:border-primary/50'
+                    }`}
+                  >
+                    {tab.label} ({counts[tab.id]})
+                  </button>
+                );
+              })}
+            </div>
+
+            {visibleReviews.length === 0 ? (
+              <div className="bg-white dark:bg-gray-950 rounded-3xl border-2 border-dashed border-gray-300 dark:border-gray-700 p-12 text-center">
+                <Star className="w-12 h-12 text-gray-400 dark:text-gray-500 mx-auto mb-4" aria-hidden="true" />
+                <p className="text-base font-black text-gray-900 dark:text-white mb-1">
+                  No {reviewFilter === 'all' ? '' : `${reviewFilter} `}reviews yet
+                </p>
+                <p className="text-sm text-gray-600 dark:text-gray-400">
+                  When customers submit product or store reviews, they will appear here for moderation.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {visibleReviews.map((rev) => {
+                  const status: ReviewStatus = rev.status || 'pending';
+                  const isBusy = moderatingReviewId === rev.id;
+                  const statusBadgeClass =
+                    status === 'approved'
+                      ? 'bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-950 dark:text-emerald-200 dark:border-emerald-700'
+                      : status === 'rejected'
+                      ? 'bg-rose-100 text-rose-900 border-rose-300 dark:bg-rose-950 dark:text-rose-200 dark:border-rose-700'
+                      : 'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-950 dark:text-amber-200 dark:border-amber-700';
+
+                  return (
+                    <div
+                      key={rev.id}
+                      className="bg-white dark:bg-gray-950 rounded-3xl border border-gray-200 dark:border-gray-800 p-5 sm:p-6 shadow-sm flex flex-col gap-4"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2 mb-1">
+                            <h3 className="text-base font-black text-gray-900 dark:text-white truncate">
+                              {rev.customer_name || 'Customer'}
+                            </h3>
+                            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border capitalize ${statusBadgeClass}`}>
+                              {status}
+                            </span>
+                            {rev.show_on_home && status === 'approved' && (
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border bg-blue-100 text-blue-900 border-blue-300 dark:bg-blue-950 dark:text-blue-200 dark:border-blue-700">
+                                On Landing Page
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs font-semibold text-gray-600 dark:text-gray-400">
+                            {rev.product?.name ? `Product: ${rev.product.name}` : 'General Store Testimonial'}
+                            {' • '}
+                            {safeFormatDate(rev.created_at, 'MMM dd, yyyy')}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-0.5 shrink-0" aria-label={`Rated ${rev.rating} out of 5 stars`}>
+                          {[...Array(5)].map((_, j) => (
+                            <Star
+                              key={j}
+                              className={`w-4 h-4 ${
+                                j < Number(rev.rating || 0)
+                                  ? 'text-amber-500 fill-amber-400'
+                                  : 'text-gray-300 dark:text-gray-600'
+                              }`}
+                              aria-hidden="true"
+                            />
+                          ))}
+                        </div>
+                      </div>
+
+                      <p className="text-sm font-medium text-gray-800 dark:text-gray-200 leading-relaxed bg-gray-50 dark:bg-gray-900 p-4 rounded-2xl border border-gray-200 dark:border-gray-800 break-words">
+                        &ldquo;{rev.body}&rdquo;
+                      </p>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1 mt-auto">
+                        {!(status === 'approved' && rev.show_on_home) && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              handleModerateReview(
+                                rev.id,
+                                { status: 'approved', show_on_home: true },
+                                'Approved & featured on the landing page!'
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 disabled:opacity-50"
+                          >
+                            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                            Approve &amp; Feature
+                          </button>
+                        )}
+
+                        {status !== 'approved' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              handleModerateReview(
+                                rev.id,
+                                { status: 'approved', show_on_home: false },
+                                'Approved and published to /testimonials.'
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold disabled:opacity-50"
+                          >
+                            <CheckCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                            Approve Only
+                          </button>
+                        )}
+
+                        {status === 'approved' && rev.show_on_home && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              handleModerateReview(
+                                rev.id,
+                                { show_on_home: false },
+                                'Removed from landing page (still visible on /testimonials).'
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-200 text-xs font-bold hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50"
+                          >
+                            Unfeature Home
+                          </button>
+                        )}
+
+                        {status !== 'rejected' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              handleModerateReview(
+                                rev.id,
+                                { status: 'rejected', show_on_home: false },
+                                'Review hidden from public pages.'
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-400 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 text-xs font-bold hover:bg-amber-100 dark:hover:bg-amber-900/60 disabled:opacity-50"
+                          >
+                            Hide
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          aria-label={`Delete review by ${rev.customer_name || 'Customer'}`}
+                          onClick={() =>
+                            setPendingDelete({
+                              kind: 'review',
+                              id: rev.id,
+                              name: `review by ${rev.customer_name || 'Customer'}`,
+                            })
+                          }
+                          className="ml-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-xs font-bold disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      }
+
       default:
         return <div className="p-32 text-center font-black uppercase text-gray-200 dark:text-gray-800 flex flex-col items-center gap-6">
           <SettingsIcon className="w-20 h-20 animate-spin-slow opacity-10" />
@@ -2040,7 +2313,7 @@ export function AdminDashboard() {
                       className="w-11 h-11 sm:w-14 sm:h-14 bg-gray-50 dark:bg-gray-900 hover:bg-white dark:hover:bg-black border border-gray-200 dark:border-gray-700 rounded-2xl flex items-center justify-center text-gray-700 dark:text-gray-200 hover:text-primary transition-all duration-300 relative"
                     >
                        <Bell className="w-5 h-5 sm:w-6 sm:h-6" />
-                       {(pendingOrdersCount + unreadMessagesCount) > 0 && (
+                       {(pendingOrdersCount + unreadMessagesCount + pendingReviewsCount) > 0 && (
                          <span className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 w-2.5 h-2.5 sm:w-3 sm:h-3 bg-rose-500 rounded-full border-2 border-white dark:border-gray-950"></span>
                        )}
                     </button>
@@ -2055,20 +2328,27 @@ export function AdminDashboard() {
                              </button>
                            </div>
                            <div className="space-y-3">
-                              <div className="flex items-center gap-3">
+                              <button type="button" onClick={() => { setActiveView('orders'); setNotificationsOpen(false); }} className="w-full text-left flex items-center gap-3 p-1.5 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
                                  <div className="w-10 h-10 bg-amber-50 dark:bg-amber-900/20 rounded-xl flex items-center justify-center shrink-0"><ShoppingBag className="w-5 h-5 text-amber-600" /></div>
                                  <div>
-                                    <p className="text-xs font-black text-gray-900 dark:text-white">{orders.filter(o => o.status === 'pending').length} Pending Orders</p>
+                                    <p className="text-xs font-black text-gray-900 dark:text-white">{pendingOrdersCount} Pending Orders</p>
                                     <p className="text-[11px] text-gray-600 dark:text-gray-300 font-medium">Tap Orders to review & verify</p>
                                  </div>
-                              </div>
-                              <div className="flex items-center gap-3">
+                              </button>
+                              <button type="button" onClick={() => { setActiveView('messages'); setNotificationsOpen(false); }} className="w-full text-left flex items-center gap-3 p-1.5 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
                                  <div className="w-10 h-10 bg-rose-50 dark:bg-rose-900/20 rounded-xl flex items-center justify-center shrink-0"><MessageSquare className="w-5 h-5 text-rose-600" /></div>
                                  <div>
-                                    <p className="text-xs font-black text-gray-900 dark:text-white">{messages.filter(m => !m.is_read).length} Unread Messages</p>
+                                    <p className="text-xs font-black text-gray-900 dark:text-white">{unreadMessagesCount} Unread Messages</p>
                                     <p className="text-[11px] text-gray-600 dark:text-gray-300 font-medium">Customer inquiries awaiting reply</p>
                                  </div>
-                              </div>
+                              </button>
+                              <button type="button" onClick={() => { setActiveView('reviews'); setNotificationsOpen(false); }} className="w-full text-left flex items-center gap-3 p-1.5 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
+                                 <div className="w-10 h-10 bg-blue-50 dark:bg-blue-900/20 rounded-xl flex items-center justify-center shrink-0"><Star className="w-5 h-5 text-blue-600" /></div>
+                                 <div>
+                                    <p className="text-xs font-black text-gray-900 dark:text-white">{pendingReviewsCount} Pending Reviews</p>
+                                    <p className="text-[11px] text-gray-600 dark:text-gray-300 font-medium">Approve reviews for testimonials</p>
+                                 </div>
+                              </button>
                            </div>
                         </div>
                       </>

@@ -766,4 +766,147 @@ CREATE POLICY "avatars_owner_delete" ON storage.objects
     AND (storage.foldername(name))[1] = auth.uid()::text
   );
 
+-- =====================================================================
+-- 14. REVIEW MODERATION & TESTIMONIALS PUBLISHING
+-- =====================================================================
+-- Adds moderation status ('pending' | 'approved' | 'rejected') and
+-- landing-page featuring flag so unapproved/bad reviews never appear
+-- automatically on the storefront or landing page.
+
+ALTER TABLE public.reviews
+  ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'pending';
+
+ALTER TABLE public.reviews
+  ADD COLUMN IF NOT EXISTS show_on_home boolean NOT NULL DEFAULT false;
+
+ALTER TABLE public.reviews
+  ADD COLUMN IF NOT EXISTS reviewed_at timestamptz;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'reviews_status_check'
+  ) THEN
+    ALTER TABLE public.reviews
+      ADD CONSTRAINT reviews_status_check
+      CHECK (status IN ('pending', 'approved', 'rejected'));
+  END IF;
+END $$;
+
+-- Helpful composite index for landing page & /testimonials queries
+CREATE INDEX IF NOT EXISTS idx_reviews_moderation
+  ON public.reviews (status, show_on_home, created_at DESC);
+
+-- Prevent non-admin users from forging 'approved' status or featuring themselves
+CREATE OR REPLACE FUNCTION public.protect_review_moderation()
+RETURNS trigger AS $$
+BEGIN
+  IF public.is_admin() THEN
+    -- Keep show_on_home false unless the review is actually approved
+    IF NEW.status <> 'approved' THEN
+      NEW.show_on_home := false;
+    END IF;
+    IF TG_OP = 'UPDATE' AND (NEW.status IS DISTINCT FROM OLD.status) THEN
+      NEW.reviewed_at := now();
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  -- Non-admins always submit/edit reviews into pending moderation queue
+  NEW.status := 'pending';
+  NEW.show_on_home := false;
+  NEW.reviewed_at := NULL;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SET search_path = public;
+
+DROP TRIGGER IF EXISTS trg_protect_review_moderation ON public.reviews;
+CREATE TRIGGER trg_protect_review_moderation
+  BEFORE INSERT OR UPDATE ON public.reviews
+  FOR EACH ROW EXECUTE PROCEDURE public.protect_review_moderation();
+
+-- Replace RLS policies on reviews so public visitors only see approved reviews
+ALTER TABLE public.reviews ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "reviews_public_read" ON public.reviews;
+DROP POLICY IF EXISTS "reviews_auth_insert" ON public.reviews;
+DROP POLICY IF EXISTS "reviews_self_update" ON public.reviews;
+DROP POLICY IF EXISTS "reviews_self_delete" ON public.reviews;
+DROP POLICY IF EXISTS "reviews_admin_all"   ON public.reviews;
+
+CREATE POLICY "reviews_public_read" ON public.reviews
+  FOR SELECT USING (
+    status = 'approved'
+    OR auth.uid() = customer_id
+    OR public.is_admin()
+  );
+
+CREATE POLICY "reviews_auth_insert" ON public.reviews
+  FOR INSERT WITH CHECK (
+    auth.uid() = customer_id
+    AND status = 'pending'
+    AND show_on_home = false
+  );
+
+CREATE POLICY "reviews_self_update" ON public.reviews
+  FOR UPDATE
+  USING (auth.uid() = customer_id)
+  WITH CHECK (
+    auth.uid() = customer_id
+    AND status = 'pending'
+    AND show_on_home = false
+  );
+
+CREATE POLICY "reviews_self_delete" ON public.reviews
+  FOR DELETE USING (auth.uid() = customer_id);
+
+CREATE POLICY "reviews_admin_all" ON public.reviews
+  FOR ALL
+  USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+-- Recalculate product rating & review_count using ONLY approved reviews
+CREATE OR REPLACE FUNCTION public.update_product_rating()
+RETURNS trigger AS $$
+DECLARE
+  v_product_id uuid := COALESCE(NEW.product_id, OLD.product_id);
+BEGIN
+  IF v_product_id IS NULL THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+
+  UPDATE public.products
+  SET
+    rating = COALESCE((
+      SELECT ROUND(AVG(rating)::numeric, 1)
+      FROM public.reviews
+      WHERE product_id = v_product_id
+        AND status = 'approved'
+    ), 0),
+    review_count = (
+      SELECT COUNT(*)
+      FROM public.reviews
+      WHERE product_id = v_product_id
+        AND status = 'approved'
+    )
+  WHERE id = v_product_id;
+
+  RETURN COALESCE(NEW, OLD);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+DROP TRIGGER IF EXISTS on_review_inserted ON public.reviews;
+DROP TRIGGER IF EXISTS on_review_changed  ON public.reviews;
+CREATE TRIGGER on_review_changed
+  AFTER INSERT OR UPDATE OR DELETE ON public.reviews
+  FOR EACH ROW EXECUTE PROCEDURE public.update_product_rating();
+
+-- Enable realtime updates for reviews (safe if already added)
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.reviews;
+EXCEPTION WHEN duplicate_object THEN
+  NULL;
+END $$;
+
 NOTIFY pgrst, 'reload schema';
