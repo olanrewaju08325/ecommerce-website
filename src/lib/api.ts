@@ -236,6 +236,19 @@ export async function updateOrderStatus(id: string, status: string) {
   }
 }
 
+export async function updateOrderAdminNote(id: string, adminNote: string) {
+  const { data, error } = await supabase
+    .from('orders')
+    .update({ admin_note: adminNote.trim() || null })
+    .eq('id', id)
+    .select('id, admin_note');
+  if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error('Order note could not be saved. Run Section 16 SQL and check admin permissions.');
+  }
+  return data[0];
+}
+
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SHORT_REF_REGEX = /^[0-9a-f]{8,}$/i;
 
@@ -499,11 +512,32 @@ export async function fetchContactMessages() {
   return data;
 }
 
-export async function markContactMessageRead(id: string) {
-  const { data, error } = await supabase.from('contact_messages').update({ is_read: true }).eq('id', id).select('id');
+export async function markContactMessageRead(id: string, isRead = true) {
+  const { data, error } = await supabase.from('contact_messages').update({ is_read: isRead }).eq('id', id).select('id');
   if (error) throw error;
   if (!data || data.length === 0) {
     throw new Error('Message status was not updated. Check admin permissions in Supabase.');
+  }
+}
+
+export async function updateContactMessageNote(id: string, note: string) {
+  const { data, error } = await supabase
+    .from('contact_messages')
+    .update({ admin_reply_note: note.trim() || null, updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .select('id, admin_reply_note');
+  if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error('Could not save note. Run Section 16 SQL and check admin permissions.');
+  }
+  return data[0];
+}
+
+export async function deleteContactMessage(id: string) {
+  const { data, error } = await supabase.from('contact_messages').delete().eq('id', id).select('id');
+  if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error('Could not delete message. Check admin permissions in Supabase.');
   }
 }
 
@@ -524,6 +558,15 @@ export async function updateSiteSettings(key: string, value: string) {
   if (!data) {
     throw new Error(`Setting "${key}" could not be saved. Check admin permissions in Supabase.`);
   }
+}
+
+export async function saveSiteSettingsBulk(entries: Array<[string, string]>) {
+  const rows = entries
+    .filter(([key]) => Boolean(key))
+    .map(([key, value]) => ({ key, value: String(value ?? '') }));
+  if (rows.length === 0) return;
+  const { error } = await supabase.from('site_settings').upsert(rows, { onConflict: 'key' });
+  if (error) throw error;
 }
 
 // Analytics for Admin

@@ -16,10 +16,10 @@ import { formatNaira } from '../../lib/utils';
 import { toast } from 'sonner';
 
 const fieldClass =
-  'w-full px-4 py-3 bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-xl text-sm font-semibold text-gray-900 dark:text-white placeholder:text-gray-500 dark:placeholder:text-gray-400 outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary';
+  'w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary';
 
 const labelClass =
-  'text-[11px] font-black uppercase tracking-wider text-gray-700 dark:text-gray-300 block mb-1.5';
+  'text-xs font-semibold text-slate-700 dark:text-slate-200 block mb-1.5';
 
 export function AdminShippingPaymentPanel() {
   const [zones, setZones] = useState<ShippingZone[]>([]);
@@ -192,13 +192,13 @@ export function AdminShippingPaymentPanel() {
   };
 
   return (
-    <div className="space-y-10 animate-in fade-in duration-500">
+    <div className="space-y-6">
       <div>
-        <h1 className="text-3xl sm:text-4xl font-black text-gray-900 dark:text-white tracking-tighter uppercase">
-          Shipping &amp; Manual Payments
+        <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
+          Delivery Fees &amp; Bank Accounts
         </h1>
-        <p className="text-xs font-bold text-gray-600 dark:text-gray-300 uppercase tracking-widest mt-1">
-          Manage delivery rates (Berger &amp; other locations) and manual bank transfer accounts
+        <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
+          Set delivery fees by area (like Berger) and edit the bank details shown at checkout.
         </p>
       </div>
 

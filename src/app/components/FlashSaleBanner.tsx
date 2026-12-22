@@ -96,15 +96,15 @@ export function FlashSaleBanner() {
   return (
     <div
       onClick={() => navigate('/promotions')}
-      className={`${isSeasonalEnabled ? 'bg-primary hover:bg-primary/95' : 'bg-rose-600 hover:bg-rose-700'} text-white py-2.5 px-4 cursor-pointer transition-colors sticky top-0 z-[60] shadow-lg overflow-hidden group`}
+      className={`${isSeasonalEnabled ? 'bg-primary hover:bg-primary/95' : 'bg-rose-600 hover:bg-rose-700'} text-white py-2 px-3 sm:px-4 cursor-pointer transition-colors relative z-30 shadow-sm overflow-hidden group`}
     >
       <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 sm:gap-5 min-w-0">
           <div className="flex items-center gap-1.5 shrink-0">
             {isSeasonalEnabled ? (
-              <Sparkles className="w-4 h-4 text-amber-300" />
+              <Sparkles className="w-4 h-4 text-amber-300" aria-hidden="true" />
             ) : (
-              <Zap className="w-4 h-4 text-amber-300 fill-amber-300 animate-pulse" />
+              <Zap className="w-4 h-4 text-amber-300 fill-amber-300" aria-hidden="true" />
             )}
             <span className="bg-white/20 px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-tighter">
               {isSeasonalEnabled ? (settings.promo_badge || 'Seasonal Sale') : 'Flash Sale Live'}
@@ -116,17 +116,17 @@ export function FlashSaleBanner() {
           </span>
 
           {hasTimer && (
-            <div className="flex items-center gap-1 tabular-nums bg-black/20 px-2.5 py-0.5 sm:py-1 rounded-lg text-xs font-bold shrink-0">
-              <Clock className="w-3.5 h-3.5" />
+            <div className="flex items-center gap-1 tabular-nums bg-black/25 px-2 py-0.5 sm:py-1 rounded-lg text-xs font-bold shrink-0">
+              <Clock className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{timerText}</span>
             </div>
           )}
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           <button
             type="button"
-            className={`inline-flex items-center bg-white ${isSeasonalEnabled ? 'text-primary' : 'text-rose-600'} px-2.5 sm:px-4 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-xs font-black uppercase tracking-wider hover:bg-amber-100 transition-colors whitespace-nowrap`}
+            className={`inline-flex items-center bg-white ${isSeasonalEnabled ? 'text-primary' : 'text-rose-700'} px-2.5 sm:px-4 py-1 rounded-full text-[10px] sm:text-xs font-black uppercase tracking-wider hover:bg-amber-100 transition-colors whitespace-nowrap`}
           >
             Shop
           </button>
@@ -134,9 +134,9 @@ export function FlashSaleBanner() {
             type="button"
             onClick={handleDismiss}
             aria-label="Dismiss announcement"
-            className="p-1 hover:bg-white/20 rounded-full transition-colors"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center hover:bg-white/20 rounded-full transition-colors"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       </div>

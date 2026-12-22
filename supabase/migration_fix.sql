@@ -957,4 +957,97 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 GRANT EXECUTE ON FUNCTION public.track_order_by_ref(text) TO anon, authenticated;
 
+-- =====================================================================
+-- 16. ADMIN DASHBOARD ENHANCEMENTS, NOTES, SAFE PRODUCT DELETES & DEFAULTS
+-- =====================================================================
+
+-- 16A. Store internal delivery / dispatch notes on orders
+ALTER TABLE public.orders
+  ADD COLUMN IF NOT EXISTS admin_note text;
+
+-- 16B. Store reply notes on customer messages & allow admin manage/delete cleanly
+ALTER TABLE public.contact_messages
+  ADD COLUMN IF NOT EXISTS admin_reply_note text;
+ALTER TABLE public.contact_messages
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz DEFAULT now();
+
+DROP POLICY IF EXISTS "contact_messages_admin_all" ON public.contact_messages;
+CREATE POLICY "contact_messages_admin_all" ON public.contact_messages
+  FOR ALL USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+-- 16C. Allow deleting old/discontinued products even if they appeared in past orders
+-- Automatically snapshots product_name on order_items so order history stays accurate
+ALTER TABLE public.order_items
+  ADD COLUMN IF NOT EXISTS product_name text;
+
+UPDATE public.order_items oi
+SET product_name = p.name
+FROM public.products p
+WHERE oi.product_id = p.id
+  AND (oi.product_name IS NULL OR oi.product_name = '');
+
+CREATE OR REPLACE FUNCTION public.snapshot_order_item_product_name()
+RETURNS trigger AS $$
+BEGIN
+  IF (NEW.product_name IS NULL OR NEW.product_name = '') AND NEW.product_id IS NOT NULL THEN
+    SELECT name INTO NEW.product_name FROM public.products WHERE id = NEW.product_id;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SET search_path = public;
+
+DROP TRIGGER IF EXISTS trg_snapshot_order_item_name ON public.order_items;
+CREATE TRIGGER trg_snapshot_order_item_name
+  BEFORE INSERT ON public.order_items
+  FOR EACH ROW EXECUTE PROCEDURE public.snapshot_order_item_product_name();
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.table_constraints
+    WHERE constraint_schema = 'public'
+      AND table_name = 'order_items'
+      AND constraint_name = 'order_items_product_id_fkey'
+  ) THEN
+    ALTER TABLE public.order_items DROP CONSTRAINT order_items_product_id_fkey;
+  END IF;
+  ALTER TABLE public.order_items
+    ADD CONSTRAINT order_items_product_id_fkey
+    FOREIGN KEY (product_id) REFERENCES public.products(id) ON DELETE SET NULL;
+END $$;
+
+-- 16D. Categories explicit WITH CHECK policy for Admin create/update/delete
+ALTER TABLE public.categories ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "categories_admin_all" ON public.categories;
+CREATE POLICY "categories_admin_all" ON public.categories
+  FOR ALL USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+-- 16E. Ensure all essential Store Settings keys exist (preserves existing saved values)
+INSERT INTO public.site_settings (key, value) VALUES
+  ('maintenance_mode',       'false'),
+  ('whatsapp_number',        '2348160787438'),
+  ('contact_phone',          '+234 816 078 7438'),
+  ('contact_email',          'support@lima.store'),
+  ('contact_address',        'Berger'),
+  ('points_redemption_rate', '1'),
+  ('instagram_url',          '#'),
+  ('facebook_url',           '#'),
+  ('twitter_url',            '#'),
+  ('tiktok_url',             '#'),
+  ('footer_tagline',         'Your one-stop shop for essential lifestyle products with premium quality.'),
+  ('footer_copyright',       'Lima Essential Variety Store. All rights reserved.'),
+  ('categories_cta_text',    'View All Categories'),
+  ('featured_cta_text',      'Browse All Products'),
+  ('newsletter_highlight',   'Inner Circle')
+ON CONFLICT (key) DO NOTHING;
+
+-- 16F. Admin activity log RLS explicit WITH CHECK
+ALTER TABLE public.admin_activity_log ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "admin_logs_admin_all" ON public.admin_activity_log;
+CREATE POLICY "admin_logs_admin_all" ON public.admin_activity_log
+  FOR ALL USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
 NOTIFY pgrst, 'reload schema';

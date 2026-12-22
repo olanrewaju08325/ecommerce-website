@@ -1,56 +1,82 @@
-import React from 'react';
-import { Hammer, Instagram, Facebook, Twitter, MessageSquare } from 'lucide-react';
+import { Hammer, Instagram, Facebook, Twitter, Lock } from 'lucide-react';
+import { Link } from 'react-router';
+import { useSiteSettings } from '../context/SiteSettingsContext';
+import { WhatsAppIcon } from './WhatsAppIcon';
+import { safeHref, sanitizeWhatsAppNumber } from '../../lib/security';
 
 export function MaintenancePage() {
-  return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 flex items-center justify-center p-6 overflow-hidden relative">
-      {/* Background Decorative Elements */}
-      <div className="absolute top-[-10%] right-[-10%] w-[40%] aspect-square bg-primary/5 rounded-full blur-3xl opacity-50" />
-      <div className="absolute bottom-[-10%] left-[-10%] w-[30%] aspect-square bg-accent/5 rounded-full blur-3xl opacity-50" />
+  const settings = useSiteSettings();
+  const whatsappUrl = `https://wa.me/${sanitizeWhatsAppNumber(settings.whatsapp_number)}`;
+  const socialLinks = [
+    { href: safeHref(settings.instagram_url, ''), label: 'Instagram', Icon: Instagram },
+    { href: safeHref(settings.facebook_url, ''), label: 'Facebook', Icon: Facebook },
+    { href: safeHref(settings.twitter_url, ''), label: 'Twitter', Icon: Twitter },
+  ].filter((item) => Boolean(item.href));
 
-      <div className="max-w-2xl w-full text-center space-y-12 relative z-10">
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-gray-950 flex items-center justify-center px-4 py-10">
+      <div className="max-w-xl w-full bg-white dark:bg-gray-900 border border-slate-200 dark:border-gray-800 rounded-2xl shadow-sm p-6 sm:p-10 text-center space-y-6">
         <div className="flex justify-center">
-          <div className="relative">
-            <div className="w-24 h-24 bg-gray-900 dark:bg-white rounded-[32px] flex items-center justify-center p-6 shadow-2xl relative z-10">
-              <Hammer className="w-full h-full text-white dark:text-gray-900 animate-bounce" />
-            </div>
-            <div className="absolute inset-0 bg-primary rounded-[32px] blur-xl opacity-20 animate-pulse" />
+          <div className="w-16 h-16 bg-slate-900 dark:bg-white rounded-2xl flex items-center justify-center shadow-sm">
+            <Hammer className="w-8 h-8 text-white dark:text-slate-900" aria-hidden="true" />
           </div>
         </div>
 
-        <div className="space-y-4">
-          <h1 className="text-4xl md:text-6xl font-black text-gray-900 dark:text-white tracking-tight leading-tight">
-            We're building something <span className="text-primary">extraordinary</span>.
+        <div className="space-y-3">
+          <span className="inline-block px-3 py-1 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-xs font-bold uppercase tracking-wider">
+            Scheduled Maintenance
+          </span>
+          <h1 className="text-2xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-tight">
+            We are updating {settings.logo_text || 'our store'}
           </h1>
-          <p className="text-lg md:text-xl text-gray-500 dark:text-gray-400 font-medium max-w-lg mx-auto">
-            Lima Essential is currently under scheduled maintenance to bring you a better shopping experience. We'll be back shortly!
+          <p className="text-sm sm:text-base text-slate-600 dark:text-gray-300 max-w-md mx-auto leading-relaxed">
+            Our online store is temporarily paused while we update stock and improve your shopping experience. Thank you for your patience.
           </p>
         </div>
 
-        <div className="flex flex-col md:flex-row items-center justify-center gap-6">
-          <div className="bg-gray-50 dark:bg-gray-900/50 border border-gray-100 dark:border-gray-800 px-8 py-4 rounded-3xl">
-            <span className="block text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-gray-600 mb-1">Status</span>
-            <span className="text-gray-900 dark:text-white font-black text-lg">Coming Back Soon</span>
-          </div>
-          <div className="bg-gray-50 dark:bg-gray-900/50 border border-gray-100 dark:border-gray-800 px-8 py-4 rounded-3xl">
-            <span className="block text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-gray-600 mb-1">ETA</span>
-            <span className="text-gray-900 dark:text-white font-black text-lg">~ 2 Hours</span>
-          </div>
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <a
+            href={whatsappUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white text-sm font-bold transition-colors shadow-sm"
+          >
+            <WhatsAppIcon className="w-5 h-5" />
+            Order / Chat on WhatsApp
+          </a>
+          <Link
+            to="/lima-admin-portal-2024"
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-slate-100 dark:bg-gray-800 hover:bg-slate-200 dark:hover:bg-gray-700 text-slate-800 dark:text-gray-200 text-sm font-bold transition-colors"
+          >
+            <Lock className="w-4 h-4" aria-hidden="true" />
+            Store Owner Login
+          </Link>
         </div>
 
-        <div className="pt-8 flex flex-col items-center space-y-6">
-            <p className="text-[10px] font-black uppercase tracking-[0.3em] text-gray-400 dark:text-gray-600">Follow for updates</p>
-            <div className="flex gap-4">
-            {[Instagram, Facebook, Twitter, MessageSquare].map((Icon, i) => (
-                <button key={i} className="w-12 h-12 bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl flex items-center justify-center text-gray-400 hover:text-primary hover:border-primary transition-all shadow-sm">
-                <Icon className="w-5 h-5" />
-                </button>
-            ))}
+        {socialLinks.length > 0 && (
+          <div className="pt-2 flex flex-col items-center gap-3">
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400">
+              Follow for updates
+            </p>
+            <div className="flex gap-3">
+              {socialLinks.map(({ href, label, Icon }) => (
+                <a
+                  key={label}
+                  href={href!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={label}
+                  className="w-11 h-11 bg-slate-50 dark:bg-gray-800 border border-slate-200 dark:border-gray-700 rounded-xl flex items-center justify-center text-slate-700 dark:text-gray-200 hover:text-primary hover:border-primary transition-colors"
+                >
+                  <Icon className="w-5 h-5" aria-hidden="true" />
+                </a>
+              ))}
             </div>
-        </div>
+          </div>
+        )}
 
-        <div className="pt-12 text-sm font-bold text-gray-400 dark:text-gray-600">
-          &copy; {new Date().getFullYear()} Lima Essential Variety Store — Premium Quality Guaranteed.
+        <div className="pt-4 border-t border-slate-200 dark:border-gray-800 text-xs font-medium text-slate-500 dark:text-gray-400">
+          {settings.footer_copyright || `© ${new Date().getFullYear()} Lima Essential Variety Store`}
         </div>
       </div>
     </div>

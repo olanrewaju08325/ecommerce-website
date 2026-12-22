@@ -70,6 +70,7 @@ export interface SiteSettings {
   promo_subtitle: string;
   promo_banner_text: string;
   promo_ends_at: string;
+  maintenance_mode: string;
 }
 
 export const defaultFeatures: LandingFeatureItem[] = [
@@ -167,6 +168,7 @@ const defaultSettings: SiteSettings = {
   promo_subtitle: 'Fresh deals on everyday essentials. Limited-time seasonal offers!',
   promo_banner_text: 'New Year Sale is live — shop seasonal deals now!',
   promo_ends_at: '',
+  maintenance_mode: 'false',
 };
 
 export interface SiteSettingsContextType {

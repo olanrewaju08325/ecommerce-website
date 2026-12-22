@@ -119,7 +119,7 @@ export function AdminLandingEditor({
 
   return (
     <form onSubmit={handleSaveAll} className="space-y-8 pb-10">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-gray-900 p-6 rounded-3xl border border-gray-200 dark:border-gray-800 shadow-sm">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm">
         <div>
           <h3 className="text-xl font-black text-gray-900 dark:text-white flex items-center gap-2">
             <LayoutTemplate className="w-5 h-5 text-primary" aria-hidden="true" />
@@ -140,7 +140,7 @@ export function AdminLandingEditor({
       </div>
 
       {/* Hero Section */}
-      <section className="bg-white dark:bg-gray-900 p-6 rounded-3xl border border-gray-200 dark:border-gray-800 space-y-4">
+      <section className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-200 dark:border-gray-800 space-y-4">
         <h4 className="text-base font-black text-gray-900 dark:text-white flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-primary" aria-hidden="true" /> Hero Banner
         </h4>
@@ -198,7 +198,7 @@ export function AdminLandingEditor({
       </section>
 
       {/* Feature / Trust Cards */}
-      <section className="bg-white dark:bg-gray-900 p-6 rounded-3xl border border-gray-200 dark:border-gray-800 space-y-4">
+      <section className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-200 dark:border-gray-800 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h4 className="text-base font-black text-gray-900 dark:text-white flex items-center gap-2">
             <Truck className="w-4 h-4 text-primary" aria-hidden="true" /> Store Highlights / Trust Cards
@@ -226,7 +226,7 @@ export function AdminLandingEditor({
                   type="button"
                   onClick={() => removeFeature(idx)}
                   aria-label={`Remove highlight card ${idx + 1}`}
-                  className="p-1.5 text-red-700 hover:bg-red-100 rounded-lg transition-colors"
+                  className="p-1.5 text-red-700 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/60 rounded-lg transition-colors"
                 >
                   <Trash2 className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -271,7 +271,7 @@ export function AdminLandingEditor({
       </section>
 
       {/* Section Headings */}
-      <section className="bg-white dark:bg-gray-900 p-6 rounded-3xl border border-gray-200 dark:border-gray-800 space-y-5">
+      <section className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-200 dark:border-gray-800 space-y-5">
         <h4 className="text-base font-black text-gray-900 dark:text-white">
           Categories &amp; Featured Products Headings
         </h4>
@@ -343,7 +343,7 @@ export function AdminLandingEditor({
       </section>
 
       {/* Customer Feedback / Testimonials */}
-      <section className="bg-white dark:bg-gray-900 p-6 rounded-3xl border border-gray-200 dark:border-gray-800 space-y-5">
+      <section className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-200 dark:border-gray-800 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h4 className="text-base font-black text-gray-900 dark:text-white flex items-center gap-2">
             <MessageSquareQuote className="w-4 h-4 text-primary" aria-hidden="true" /> Customer Feedback / Testimonials
@@ -392,7 +392,7 @@ export function AdminLandingEditor({
                   type="button"
                   onClick={() => removeTestimonial(idx)}
                   aria-label={`Remove customer review ${idx + 1}`}
-                  className="p-1.5 text-red-700 hover:bg-red-100 rounded-lg transition-colors"
+                  className="p-1.5 text-red-700 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/60 rounded-lg transition-colors"
                 >
                   <Trash2 className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -429,7 +429,7 @@ export function AdminLandingEditor({
                       >
                         <Star
                           className={`w-5 h-5 ${
-                            star <= t.rate ? 'text-amber-500 fill-amber-400' : 'text-gray-300'
+                            star <= t.rate ? 'text-amber-500 fill-amber-400' : 'text-gray-300 dark:text-gray-600'
                           }`}
                           aria-hidden="true"
                         />
@@ -453,7 +453,7 @@ export function AdminLandingEditor({
       </section>
 
       {/* Newsletter Section */}
-      <section className="bg-white dark:bg-gray-900 p-6 rounded-3xl border border-gray-200 dark:border-gray-800 space-y-4">
+      <section className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-200 dark:border-gray-800 space-y-4">
         <h4 className="text-base font-black text-gray-900 dark:text-white flex items-center gap-2">
           <Mail className="w-4 h-4 text-primary" aria-hidden="true" /> Newsletter Banner
         </h4>
