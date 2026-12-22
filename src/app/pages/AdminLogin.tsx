@@ -77,12 +77,12 @@ export function AdminLogin() {
 
         <form onSubmit={handleAuth} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Admin Email</label>
-            <input required type="email" value={email} onChange={e => setEmail(e.target.value)} className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-primary focus:border-primary text-sm" placeholder="admin@lima.store" />
+            <label htmlFor="admin-email" className="block text-sm font-semibold text-gray-800 mb-1">Admin Email</label>
+            <input id="admin-email" required type="email" value={email} onChange={e => setEmail(e.target.value)} className="w-full px-4 py-3 bg-white text-gray-900 placeholder:text-gray-500 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/30 focus:border-primary text-sm" placeholder="admin@lima.store" />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
-            <input required type="password" value={password} onChange={e => setPassword(e.target.value)} className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-primary focus:border-primary text-sm" placeholder="••••••••" />
+            <label htmlFor="admin-password" className="block text-sm font-semibold text-gray-800 mb-1">Password</label>
+            <input id="admin-password" required type="password" value={password} onChange={e => setPassword(e.target.value)} className="w-full px-4 py-3 bg-white text-gray-900 placeholder:text-gray-500 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/30 focus:border-primary text-sm" placeholder="Enter your password" />
           </div>
           <button disabled={loading} type="submit" className="w-full flex items-center justify-center bg-primary text-primary-foreground font-bold py-3 rounded-xl hover:bg-primary/90 transition-colors mt-2 disabled:opacity-50 shadow-sm">
             {loading ? 'Verifying...' : 'Access Portal'}

@@ -129,7 +129,7 @@ export function AdminShippingPaymentPanel() {
           Shipping & Manual Payments
         </h1>
         <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mt-1">
-          Manage delivery rates (Begoro & other locations) and manual bank transfer accounts
+          Manage delivery rates (Berger & other locations) and manual bank transfer accounts
         </p>
       </div>
 
@@ -161,7 +161,7 @@ export function AdminShippingPaymentPanel() {
                     type="text"
                     value={zoneForm.name}
                     onChange={(e) => setZoneForm({ ...zoneForm, name: e.target.value })}
-                    placeholder="e.g. Begoro, Kumasi, Accra..."
+                    placeholder="e.g. Berger, Kumasi, Accra..."
                     className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl text-sm font-semibold outline-none"
                   />
                 </div>
@@ -225,7 +225,7 @@ export function AdminShippingPaymentPanel() {
               </h2>
               {zones.length === 0 ? (
                 <p className="text-sm text-gray-400 py-8 text-center">
-                  No shipping zones found. Run the latest SQL migration to create Begoro and default zones.
+                  No shipping zones found. Run the latest SQL migration to create Berger and default zones.
                 </p>
               ) : (
                 <div className="space-y-3">

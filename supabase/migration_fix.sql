@@ -1,7 +1,7 @@
 -- ============================================================
 -- LIMA ESSENTIAL VARIETY STORE — FULL MIGRATION & SECURITY FIX
 -- Safe to re-run | Admin: olanrewajuhamilot@gmail.com
--- Includes: Begoro shipping zones, manual payment methods (no Paystack),
+-- Includes: Berger shipping zones, manual payment methods (no Paystack),
 --           editable seasonal campaigns, realtime product/order sync
 -- ============================================================
 
@@ -50,7 +50,7 @@ INSERT INTO site_settings (key, value) VALUES
   ('accent_color',            '#c2410c'),
   ('hero_badge',              'New Arrivals • Everyday Essentials'),
   ('banner_headline',         'Quality Essentials Delivered To You'),
-  ('banner_subtext',          'Discover trusted everyday electronics, home goods, fashion, and lifestyle essentials at fair prices — delivered fast across Begoro and nationwide.'),
+  ('banner_subtext',          'Discover trusted everyday electronics, home goods, fashion, and lifestyle essentials at fair prices — delivered fast across Berger and nationwide.'),
   ('hero_cta_primary_text',   'Shop Now'),
   ('hero_cta_secondary_text', 'Explore Featured'),
   ('categories_eyebrow',      'Browse Store'),
@@ -61,14 +61,14 @@ INSERT INTO site_settings (key, value) VALUES
   ('testimonials_eyebrow',    'Customer Reviews'),
   ('testimonials_title',      'What Our Customers Say'),
   ('testimonials_json',       '[{"name":"Tunde O.","role":"Verified Buyer","body":"Delivery was super fast and my order arrived neatly packed in great condition.","rate":5},{"name":"Amaka R.","role":"Verified Buyer","body":"Great quality products at honest prices. You can tell everything is carefully selected.","rate":5},{"name":"Ibrahim K.","role":"Verified Buyer","body":"Smooth manual transfer and quick confirmation on WhatsApp. Very helpful team!","rate":5}]'),
-  ('features_json',           '[{"name":"Fast Delivery","desc":"Quick dispatch in Begoro and reliable nationwide shipping","icon":"Truck","color":"blue"},{"name":"Quality Guarantee","desc":"Every item is checked for durability and authenticity","icon":"ShieldCheck","color":"green"},{"name":"Easy Returns","desc":"Simple 7-day support if an item has any issue","icon":"RefreshCw","color":"amber"},{"name":"Friendly Support","desc":"Real help via WhatsApp before and after your order","icon":"Headphones","color":"primary"}]'),
+  ('features_json',           '[{"name":"Fast Delivery","desc":"Quick dispatch in Berger and reliable nationwide shipping","icon":"Truck","color":"blue"},{"name":"Quality Guarantee","desc":"Every item is checked for durability and authenticity","icon":"ShieldCheck","color":"green"},{"name":"Easy Returns","desc":"Simple 7-day support if an item has any issue","icon":"RefreshCw","color":"amber"},{"name":"Friendly Support","desc":"Real help via WhatsApp before and after your order","icon":"Headphones","color":"primary"}]'),
   ('newsletter_title',        'Join Our Newsletter'),
   ('newsletter_subtitle',     'Get seasonal sales, restock alerts, and special discounts delivered to your inbox.'),
   ('newsletter_note',         'No spam — unsubscribe anytime.')
 ON CONFLICT (key) DO NOTHING;
 
 
--- 2. SHIPPING ZONES TABLE (Main location: Begoro + editable other locations)
+-- 2. SHIPPING ZONES TABLE (Main location: Berger + editable other locations)
 CREATE TABLE IF NOT EXISTS shipping_zones (
   id             uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
   name           text        UNIQUE NOT NULL,
@@ -89,8 +89,8 @@ CREATE POLICY "shipping_zones_admin_all" ON shipping_zones
   FOR ALL USING (public.is_admin());
 
 INSERT INTO shipping_zones (name, fee, estimated_days, is_default, active, sort_order) VALUES
-  ('Begoro', 1000, 'Same day delivery', true, true, 1),
-  ('Other Locations (Outside Begoro)', 2500, '1–3 business days', false, true, 2)
+  ('Berger', 1000, 'Same day delivery', true, true, 1),
+  ('Other Locations (Outside Berger)', 2500, '1–3 business days', false, true, 2)
 ON CONFLICT (name) DO NOTHING;
 
 
@@ -131,17 +131,38 @@ INSERT INTO payment_methods (name, type, bank_name, account_name, account_number
     1
   ),
   (
-    'Cash on Delivery (Begoro Only)',
+    'Cash on Delivery (Berger Only)',
     'cash_on_delivery',
     NULL,
     NULL,
     NULL,
-    'Pay with cash when your order is delivered to your address in Begoro.',
+    'Pay with cash when your order is delivered to your address in Berger.',
     true,
     false,
     2
   )
 ON CONFLICT (name) DO NOTHING;
+
+-- Safely rename any previously seeded "Begoro" entries to "Berger" (safe to re-run)
+UPDATE shipping_zones
+SET name = REPLACE(name, 'Begoro', 'Berger')
+WHERE name LIKE '%Begoro%'
+  AND NOT EXISTS (
+    SELECT 1 FROM shipping_zones sz2 WHERE sz2.name = REPLACE(shipping_zones.name, 'Begoro', 'Berger')
+  );
+
+UPDATE payment_methods
+SET
+  name = REPLACE(name, 'Begoro', 'Berger'),
+  instructions = REPLACE(instructions, 'Begoro', 'Berger')
+WHERE (name LIKE '%Begoro%' OR instructions LIKE '%Begoro%')
+  AND NOT EXISTS (
+    SELECT 1 FROM payment_methods pm2 WHERE pm2.name = REPLACE(payment_methods.name, 'Begoro', 'Berger')
+  );
+
+UPDATE site_settings
+SET value = REPLACE(value, 'Begoro', 'Berger')
+WHERE value LIKE '%Begoro%';
 
 
 -- 4. FIX NOTIFICATIONS SELF-UPDATE POLICY

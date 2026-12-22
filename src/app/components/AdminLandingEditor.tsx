@@ -151,7 +151,7 @@ export function AdminLandingEditor({
               type="text"
               value={settings.hero_badge || ''}
               onChange={(e) => onChange('hero_badge', e.target.value)}
-              placeholder="Trusted Everyday Store · Begoro & Beyond"
+              placeholder="Trusted Everyday Store · Berger & Beyond"
               className={inputClass}
             />
           </div>

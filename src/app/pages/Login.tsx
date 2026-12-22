@@ -106,7 +106,7 @@ export function Login() {
                   <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                     <Mail className="h-5 w-5 text-gray-400" />
                   </div>
-                  <input required type="email" value={email} onChange={e => setEmail(e.target.value)} className="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-xl focus:ring-primary focus:border-primary text-sm" placeholder="you@example.com" />
+                  <input required type="email" value={email} onChange={e => setEmail(e.target.value)} className="w-full pl-10 pr-3 py-2.5 bg-white text-gray-900 placeholder:text-gray-500 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/30 focus:border-primary text-sm" placeholder="you@example.com" />
                 </div>
               </div>
               <div>
@@ -115,7 +115,7 @@ export function Login() {
                   <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                     <Lock className="h-5 w-5 text-gray-400" />
                   </div>
-                  <input required type="password" value={password} onChange={e => setPassword(e.target.value)} className="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-xl focus:ring-primary focus:border-primary text-sm" placeholder="••••••••" />
+                  <input required type="password" value={password} onChange={e => setPassword(e.target.value)} className="w-full pl-10 pr-3 py-2.5 bg-white text-gray-900 placeholder:text-gray-500 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/30 focus:border-primary text-sm" placeholder="Enter your password" />
                 </div>
                 <div className="flex justify-end mt-1.5">
                   <Link to="/forgot-password" title="Recover Access" className="text-xs font-semibold text-gray-600 hover:text-primary transition-colors">
@@ -186,7 +186,7 @@ export function Login() {
                   <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                     <Users className="h-5 w-5 text-gray-400" />
                   </div>
-                  <input required type="text" value={fullName} onChange={e => setFullName(e.target.value)} className="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-xl focus:ring-primary focus:border-primary text-sm" placeholder="John Doe" />
+                  <input required type="text" value={fullName} onChange={e => setFullName(e.target.value)} className="w-full pl-10 pr-3 py-2.5 bg-white text-gray-900 placeholder:text-gray-500 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/30 focus:border-primary text-sm" placeholder="John Doe" />
                 </div>
               </div>
               <div>
@@ -195,7 +195,7 @@ export function Login() {
                   <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                     <Mail className="h-5 w-5 text-gray-400" />
                   </div>
-                  <input required type="email" value={email} onChange={e => setEmail(e.target.value)} className="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-xl focus:ring-primary focus:border-primary text-sm" placeholder="you@example.com" />
+                  <input required type="email" value={email} onChange={e => setEmail(e.target.value)} className="w-full pl-10 pr-3 py-2.5 bg-white text-gray-900 placeholder:text-gray-500 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/30 focus:border-primary text-sm" placeholder="you@example.com" />
                 </div>
               </div>
               <div>
@@ -204,7 +204,7 @@ export function Login() {
                   <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                     <Lock className="h-5 w-5 text-gray-400" />
                   </div>
-                  <input required type="password" value={password} onChange={e => setPassword(e.target.value)} minLength={6} className="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-xl focus:ring-primary focus:border-primary text-sm" placeholder="••••••••" />
+                  <input required type="password" value={password} onChange={e => setPassword(e.target.value)} minLength={6} className="w-full pl-10 pr-3 py-2.5 bg-white text-gray-900 placeholder:text-gray-500 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/30 focus:border-primary text-sm" placeholder="Create a password (min 6 chars)" />
                 </div>
               </div>
               <button disabled={loading} type="submit" className="w-full mt-2 flex items-center justify-center bg-primary text-primary-foreground font-bold py-3 rounded-xl hover:bg-primary/90 transition-colors disabled:opacity-50 shadow-sm">

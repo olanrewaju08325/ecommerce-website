@@ -180,10 +180,71 @@
     cursor: pointer;
   }
 
-  input {
+  input,
+  textarea,
+  select {
     font-size: var(--text-base);
     font-weight: var(--font-weight-normal);
     line-height: 1.5;
+    color: #0f172a;
+    background-color: #ffffff;
+  }
+
+  .dark input,
+  .dark textarea,
+  .dark select {
+    color: #f8fafc;
+    background-color: #0f172a;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #64748b;
+    opacity: 1;
+  }
+
+  .dark input::placeholder,
+  .dark textarea::placeholder {
+    color: #94a3b8;
+    opacity: 1;
+  }
+
+  /* Ensure light cards inside dark-mode browsers keep dark readable input text */
+  .bg-white input,
+  .bg-white textarea,
+  .bg-white select,
+  .bg-gray-50 input,
+  .bg-gray-50 textarea,
+  .bg-gray-50 select {
+    color: #0f172a;
+  }
+
+  .bg-white input::placeholder,
+  .bg-white textarea::placeholder,
+  .bg-gray-50 input::placeholder,
+  .bg-gray-50 textarea::placeholder {
+    color: #64748b;
+  }
+
+  /* Respect explicit dark-mode input text when a component uses dark surfaces */
+  .dark .dark\:bg-gray-900 input,
+  .dark .dark\:bg-gray-950 input,
+  .dark .dark\:bg-black input,
+  .dark .dark\:bg-gray-900 textarea,
+  .dark .dark\:bg-gray-950 textarea,
+  .dark .dark\:bg-black textarea,
+  .dark .dark\:bg-gray-900 select,
+  .dark .dark\:bg-gray-950 select,
+  .dark .dark\:bg-black select {
+    color: #f8fafc;
+  }
+
+  /* Keep browser autofill readable on both light and dark surfaces */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus {
+    -webkit-text-fill-color: #0f172a;
+    caret-color: #0f172a;
   }
 }
 

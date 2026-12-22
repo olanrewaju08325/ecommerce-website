@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { LayoutDashboard, Package, Plus, Settings as SettingsIcon, LogOut, Trash2, ShoppingBag, Edit, Mail, MessageSquare, Percent, TrendingUp, DollarSign, Users, Eye, Image as ImageIcon, Zap, CheckCircle, AlertTriangle, Menu, X, Bell, Star, ChevronDown, RefreshCcw, Quote, Truck, Sparkles, MessageCircle, LayoutTemplate, FileImage, RotateCcw } from 'lucide-react';
+import { LayoutDashboard, Package, Plus, Settings as SettingsIcon, LogOut, Trash2, ShoppingBag, Edit, Mail, MessageSquare, Percent, TrendingUp, DollarSign, Users, Eye, Image as ImageIcon, Zap, CheckCircle, AlertTriangle, Menu, X, Bell, Star, ChevronDown, RefreshCcw, Quote, Truck, Sparkles, MessageCircle, LayoutTemplate, FileImage, RotateCcw, Download } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { fetchProducts, createProduct, deleteProduct, fetchAllOrders, updateOrderStatus, updateOrderPaymentStatus, updateProduct, fetchSiteSettings, updateSiteSettings, fetchDiscountCodes, toggleDiscountCode, createDiscountCode, deleteDiscountCode, fetchNewsletterSubscribers, fetchContactMessages, markContactMessageRead, fetchRevenueData, uploadProductImage, uploadSiteAsset, createCategory, deleteCategory, getSignedReceiptUrl } from '../../lib/api';
 import { Product } from '../data/products';
@@ -1377,15 +1377,24 @@ export function AdminDashboard() {
 
                   {/* Logo editor */}
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <label className="text-xs font-black uppercase tracking-wider text-gray-700 dark:text-gray-300">Store Logo</label>
-                      <button
-                        type="button"
-                        onClick={() => setSettings({ ...settings, logo_url: '/lima-logo.jpg' })}
-                        className="inline-flex items-center gap-1.5 text-xs font-bold text-primary dark:text-blue-400 hover:underline"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" /> Reset to Default Logo
-                      </button>
+                      <div className="flex items-center gap-3">
+                        <a
+                          href={safeImageSrc(settings.logo_url, '/lima-logo.jpg')}
+                          download="lima-essential-logo.jpg"
+                          className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
+                        >
+                          <Download className="w-3.5 h-3.5" /> Download Logo
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => setSettings({ ...settings, logo_url: '/lima-logo.jpg' })}
+                          className="inline-flex items-center gap-1.5 text-xs font-bold text-primary dark:text-blue-400 hover:underline"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" /> Reset to Default Logo
+                        </button>
+                      </div>
                     </div>
                     <div className="aspect-[3/1] bg-gray-50 dark:bg-gray-900 rounded-3xl border-2 border-dashed border-gray-300 dark:border-gray-700 relative group flex items-center justify-center p-4 overflow-hidden">
                       <img

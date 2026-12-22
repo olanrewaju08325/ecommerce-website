@@ -26,6 +26,9 @@ export function getAuthErrorMessage(error: unknown): string {
   if (lower.includes('provider is not enabled')) {
     return 'Google sign-in is not enabled yet in Supabase Authentication → Providers → Google.'
   }
+  if (lower.includes('invalid api key')) {
+    return 'Invalid Supabase API key. Please check VITE_SUPABASE_ANON_KEY in your hosting settings and use the full anon/public key (starts with "eyJ..." or "sb_publishable_"), then redeploy.'
+  }
   return message
 }
 

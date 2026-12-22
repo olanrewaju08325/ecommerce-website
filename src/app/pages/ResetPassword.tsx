@@ -75,25 +75,25 @@ export function ResetPassword() {
                     type="password"
                     value={password}
                     onChange={e => setPassword(e.target.value)}
-                    className="w-full pl-12 pr-4 py-4 bg-gray-50 border border-gray-100 rounded-2xl focus:bg-white focus:ring-4 focus:ring-primary/5 transition-all text-sm font-semibold outline-none"
-                    placeholder="••••••••"
+                    className="w-full pl-12 pr-4 py-4 bg-gray-50 text-gray-900 placeholder:text-gray-500 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-primary/30 transition-all text-sm font-semibold outline-none"
+                    placeholder="Enter new password"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-gray-400 mb-1 ml-1">Confirm Password</label>
+                <label className="block text-[10px] font-black uppercase tracking-widest text-gray-600 mb-1 ml-1">Confirm Password</label>
                 <div className="relative">
                   <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                    <Lock className="h-5 w-5 text-gray-400" />
+                    <Lock className="h-5 w-5 text-gray-500" />
                   </div>
                   <input
                     required
                     type="password"
                     value={confirmPassword}
                     onChange={e => setConfirmPassword(e.target.value)}
-                    className="w-full pl-12 pr-4 py-4 bg-gray-50 border border-gray-100 rounded-2xl focus:bg-white focus:ring-4 focus:ring-primary/5 transition-all text-sm font-semibold outline-none"
-                    placeholder="••••••••"
+                    className="w-full pl-12 pr-4 py-4 bg-gray-50 text-gray-900 placeholder:text-gray-500 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-primary/30 transition-all text-sm font-semibold outline-none"
+                    placeholder="Confirm new password"
                   />
                 </div>
               </div>
@@ -102,7 +102,7 @@ export function ResetPassword() {
             <button
               disabled={loading}
               type="submit"
-              className="w-full py-4 bg-gray-900 hover:bg-primary text-white font-black rounded-2xl transition-all flex justify-center items-center gap-3 disabled:opacity-50 shadow-xl hover:shadow-primary/20 uppercase tracking-widest"
+              className="w-full py-4 bg-primary text-primary-foreground hover:bg-primary/90 font-black rounded-2xl transition-all flex justify-center items-center gap-3 disabled:opacity-50 shadow-xl uppercase tracking-widest"
             >
               {loading ? 'Updating...' : 'Update Password'}
               {!loading && <ArrowRight className="w-4 h-4" />}

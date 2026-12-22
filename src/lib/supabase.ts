@@ -83,8 +83,8 @@ function createInMemorySupabaseClient(): SupabaseClient {
     admin_activity_log: [],
     shipping_zones: [
       {
-        id: 'zone-begoro',
-        name: 'Begoro',
+        id: 'zone-berger',
+        name: 'Berger',
         fee: 1000,
         estimated_days: 'Same day delivery',
         is_default: true,
@@ -93,7 +93,7 @@ function createInMemorySupabaseClient(): SupabaseClient {
       },
       {
         id: 'zone-other',
-        name: 'Other Locations (Outside Begoro)',
+        name: 'Other Locations (Outside Berger)',
         fee: 2500,
         estimated_days: '1–3 business days',
         is_default: false,
@@ -117,12 +117,12 @@ function createInMemorySupabaseClient(): SupabaseClient {
       },
       {
         id: 'pay-cod',
-        name: 'Cash on Delivery (Begoro Only)',
+        name: 'Cash on Delivery (Berger Only)',
         type: 'cash_on_delivery',
         bank_name: '',
         account_name: '',
         account_number: '',
-        instructions: 'Pay with cash when your order is delivered to your address in Begoro.',
+        instructions: 'Pay with cash when your order is delivered to your address in Berger.',
         active: true,
         is_default: false,
         sort_order: 2,
@@ -132,7 +132,7 @@ function createInMemorySupabaseClient(): SupabaseClient {
       { key: 'logo_text', value: 'Lima Essential' },
       { key: 'logo_url', value: '/lima-logo.jpg' },
       { key: 'brand_motto', value: 'Quality Essentials, Delivered With Care' },
-      { key: 'hero_badge', value: 'Trusted Everyday Store · Begoro & Beyond' },
+      { key: 'hero_badge', value: 'Trusted Everyday Store · Berger & Beyond' },
       { key: 'banner_headline', value: 'Shop Essentials Delivered in Nigeria' },
       { key: 'banner_subtext', value: 'Premium quality products for your everyday needs' },
       { key: 'hero_cta_primary_text', value: 'Shop Now' },
@@ -157,7 +157,7 @@ function createInMemorySupabaseClient(): SupabaseClient {
       {
         key: 'features_json',
         value: JSON.stringify([
-          { name: 'Fast Delivery', desc: 'Quick dispatch from Begoro & nationwide shipping', icon: 'Truck' },
+          { name: 'Fast Delivery', desc: 'Quick dispatch from Berger & nationwide shipping', icon: 'Truck' },
           { name: 'Quality Checked', desc: 'Carefully sourced everyday essentials', icon: 'ShieldCheck' },
           { name: 'Easy Returns', desc: 'Simple 7-day return & exchange policy', icon: 'RefreshCw' },
           { name: 'WhatsApp Support', desc: 'Speak directly with our team anytime', icon: 'Headphones' },
@@ -174,7 +174,7 @@ function createInMemorySupabaseClient(): SupabaseClient {
       { key: 'points_redemption_rate', value: '1' },
       { key: 'contact_phone', value: '+234 816 078 7438' },
       { key: 'contact_email', value: 'support@lima.store' },
-      { key: 'contact_address', value: 'Begoro' },
+      { key: 'contact_address', value: 'Berger' },
       { key: 'promo_enabled', value: 'false' },
       { key: 'promo_badge', value: 'New Year Sale' },
       { key: 'promo_title', value: 'NEW YEAR' },

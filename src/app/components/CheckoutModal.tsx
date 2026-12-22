@@ -121,7 +121,7 @@ export function CheckoutModal({
   const selectedPayment = paymentMethods.find((m) => m.id === selectedPaymentId) || null;
 
   const shippingFee = selectedZone ? Number(selectedZone.fee) : Number(settings.shipping_fee || 0);
-  const shippingLocation = selectedZone ? selectedZone.name : 'Begoro';
+  const shippingLocation = selectedZone ? selectedZone.name : 'Berger';
   const paymentMethodName = selectedPayment ? selectedPayment.name : 'Manual Bank Transfer';
 
   const redemptionRate = Number(settings.points_redemption_rate || 1);
@@ -453,7 +453,7 @@ export function CheckoutModal({
                           </select>
                         ) : (
                           <div className="px-4 py-3.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl text-sm font-semibold text-gray-700 dark:text-gray-300">
-                            Begoro — {formatNaira(shippingFee)}
+                            Berger — {formatNaira(shippingFee)}
                           </div>
                         )}
                       </div>

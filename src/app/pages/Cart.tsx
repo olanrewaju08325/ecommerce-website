@@ -199,11 +199,11 @@ export function Cart() {
                     value={inputCode}
                     onChange={(e) => setInputCode(e.target.value)}
                     placeholder="Enter code"
-                    className="flex-1 px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-primary focus:border-primary"
+                    className="flex-1 px-3 py-2 bg-white text-gray-900 placeholder:text-gray-500 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary"
                   />
                   <button
                     onClick={handleApplyDiscount}
-                    className="px-4 py-2 bg-primary text-white text-sm font-medium rounded-lg hover:bg-primary/90 transition-colors"
+                    className="px-4 py-2 bg-primary text-primary-foreground text-sm font-medium rounded-lg hover:bg-primary/90 transition-colors"
                   >
                     Apply
                   </button>

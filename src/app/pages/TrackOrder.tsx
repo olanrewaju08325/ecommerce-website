@@ -61,14 +61,14 @@ export function TrackOrder() {
                 placeholder="Order ID (e.g. 550e8400-e29b...)"
                 value={orderId}
                 onChange={(e) => setOrderId(e.target.value)}
-                className="w-full pl-12 pr-4 py-4 bg-gray-50 border border-gray-100 rounded-2xl focus:bg-white focus:ring-4 focus:ring-primary/5 transition-all outline-none font-medium"
+                className="w-full pl-12 pr-4 py-4 bg-gray-50 text-gray-900 placeholder:text-gray-500 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-primary/30 transition-all outline-none font-medium"
               />
-              <Search className="w-5 h-5 text-gray-400 absolute left-4 top-1/2 -translate-y-1/2" />
+              <Search className="w-5 h-5 text-gray-500 absolute left-4 top-1/2 -translate-y-1/2" />
             </div>
             <button
               type="submit"
               disabled={loading}
-              className="px-8 py-4 bg-gray-900 text-white rounded-2xl font-bold hover:bg-primary transition-all disabled:opacity-50 shadow-lg hover:shadow-primary/20"
+              className="px-8 py-4 bg-primary text-primary-foreground rounded-2xl font-bold hover:bg-primary/90 transition-all disabled:opacity-50 shadow-lg"
             >
               {loading ? 'Searching...' : 'Track Now'}
             </button>

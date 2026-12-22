@@ -65,7 +65,7 @@ export function ForgotPassword() {
                   type="email"
                   value={email}
                   onChange={e => setEmail(e.target.value)}
-                  className="w-full pl-12 pr-4 py-4 bg-gray-50 border border-gray-100 rounded-2xl focus:bg-white focus:ring-4 focus:ring-primary/5 transition-all text-sm font-semibold outline-none"
+                  className="w-full pl-12 pr-4 py-4 bg-gray-50 text-gray-900 placeholder:text-gray-500 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-primary/30 transition-all text-sm font-semibold outline-none"
                   placeholder="you@example.com"
                 />
               </div>
@@ -74,7 +74,7 @@ export function ForgotPassword() {
             <button
               disabled={loading}
               type="submit"
-              className="w-full py-4 bg-gray-900 hover:bg-primary text-white font-black rounded-2xl transition-all flex justify-center items-center gap-3 disabled:opacity-50 shadow-xl hover:shadow-primary/20 uppercase tracking-widest"
+              className="w-full py-4 bg-primary text-primary-foreground hover:bg-primary/90 font-black rounded-2xl transition-all flex justify-center items-center gap-3 disabled:opacity-50 shadow-xl uppercase tracking-widest"
             >
               {loading ? 'Sending Link...' : 'Send Reset Link'}
               {!loading && <Send className="w-4 h-4" />}

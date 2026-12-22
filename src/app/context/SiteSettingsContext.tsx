@@ -73,7 +73,7 @@ export interface SiteSettings {
 }
 
 export const defaultFeatures: LandingFeatureItem[] = [
-  { name: 'Fast Delivery', desc: 'Quick dispatch from Begoro & nationwide shipping', icon: 'Truck' },
+  { name: 'Fast Delivery', desc: 'Quick dispatch from Berger & nationwide shipping', icon: 'Truck' },
   { name: 'Quality Checked', desc: 'Carefully sourced everyday essentials', icon: 'ShieldCheck' },
   { name: 'Easy Returns', desc: 'Simple 7-day return & exchange policy', icon: 'RefreshCw' },
   { name: 'WhatsApp Support', desc: 'Speak directly with our team anytime', icon: 'Headphones' },
@@ -125,7 +125,7 @@ const defaultSettings: SiteSettings = {
   logo_url: '/lima-logo.jpg',
   brand_motto: 'Quality Essentials, Delivered With Care',
   hero_image_url: '',
-  hero_badge: 'Trusted Everyday Store · Begoro & Beyond',
+  hero_badge: 'Trusted Everyday Store · Berger & Beyond',
   banner_headline: 'Shop Essentials Delivered in Nigeria',
   banner_subtext: 'Premium quality products for your everyday needs',
   hero_cta_primary_text: 'Shop Now',
@@ -158,7 +158,7 @@ const defaultSettings: SiteSettings = {
   points_redemption_rate: '1',
   contact_phone: '+234 816 078 7438',
   contact_email: 'support@lima.store',
-  contact_address: 'Begoro',
+  contact_address: 'Berger',
   admin_email: '',
   promo_enabled: 'false',
   promo_badge: 'New Year Sale',

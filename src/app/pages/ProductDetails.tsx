@@ -404,7 +404,7 @@ export function ProductDetails() {
             <div className="grid grid-cols-3 gap-4 pt-10 border-t border-gray-200 dark:border-gray-800 mt-10">
               <div className="text-center">
                 <div className="text-gray-800 dark:text-gray-200 text-xs font-extrabold uppercase tracking-wider">Fast Delivery</div>
-                <div className="text-xs text-gray-600 dark:text-gray-400 font-medium mt-1">Begoro &amp; Beyond</div>
+                <div className="text-xs text-gray-600 dark:text-gray-400 font-medium mt-1">Berger &amp; Beyond</div>
               </div>
               <div className="text-center border-x border-gray-200 dark:border-gray-800">
                 <div className="text-gray-800 dark:text-gray-200 text-xs font-extrabold uppercase tracking-wider">Authentic</div>

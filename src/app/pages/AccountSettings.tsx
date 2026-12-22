@@ -143,7 +143,7 @@ export function AccountSettings() {
               value={deleteConfirmText}
               onChange={(e) => setDeleteConfirmText(e.target.value)}
               placeholder="Type DELETE"
-              className="w-full px-4 py-3 border border-gray-200 rounded-xl font-mono font-bold text-sm mb-6 outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100"
+              className="w-full px-4 py-3 bg-white text-gray-900 placeholder:text-gray-500 border border-gray-300 rounded-xl font-mono font-bold text-sm mb-6 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-200"
             />
             <div className="flex gap-3">
               <button
@@ -273,32 +273,32 @@ export function AccountSettings() {
                     <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
                       <User className="h-5 w-5 text-gray-400" />
                     </div>
-                    <input type="text" value={name} onChange={(e) => setName(e.target.value)} className="w-full pl-12 pr-4 py-4 bg-gray-50 border border-gray-100 rounded-2xl focus:bg-white focus:ring-4 focus:ring-primary/5 transition-all text-sm font-semibold outline-none" placeholder="Your full name" />
+                    <input type="text" value={name} onChange={(e) => setName(e.target.value)} className="w-full pl-12 pr-4 py-4 bg-gray-50 text-gray-900 placeholder:text-gray-500 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-primary/30 transition-all text-sm font-semibold outline-none" placeholder="Your full name" />
                   </div>
                 </div>
               </div>
 
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2 ml-1">Phone Number</label>
+                <label className="block text-[10px] font-black uppercase tracking-widest text-gray-600 mb-2 ml-1">Phone Number</label>
                 <div className="relative">
                   <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                    <Phone className="h-5 w-5 text-gray-400" />
+                    <Phone className="h-5 w-5 text-gray-500" />
                   </div>
-                  <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full pl-12 pr-4 py-4 bg-gray-50 border border-gray-100 rounded-2xl focus:bg-white focus:ring-4 focus:ring-primary/5 transition-all text-sm font-semibold outline-none" placeholder="+234 XXX XXXX" />
+                  <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full pl-12 pr-4 py-4 bg-gray-50 text-gray-900 placeholder:text-gray-500 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-primary/30 transition-all text-sm font-semibold outline-none" placeholder="+234 XXX XXXX" />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2 ml-1">Delivery Address</label>
+                <label className="block text-[10px] font-black uppercase tracking-widest text-gray-600 mb-2 ml-1">Delivery Address</label>
                 <div className="relative">
                   <div className="absolute top-4 left-4 pointer-events-none">
-                    <MapPin className="h-5 w-5 text-gray-400" />
+                    <MapPin className="h-5 w-5 text-gray-500" />
                   </div>
-                  <textarea rows={3} value={address} onChange={(e) => setAddress(e.target.value)} className="w-full pl-12 pr-4 py-4 bg-gray-50 border border-gray-100 rounded-2xl focus:bg-white focus:ring-4 focus:ring-primary/5 transition-all text-sm font-semibold outline-none resize-none" placeholder="Provide your default shipping address" />
+                  <textarea rows={3} value={address} onChange={(e) => setAddress(e.target.value)} className="w-full pl-12 pr-4 py-4 bg-gray-50 text-gray-900 placeholder:text-gray-500 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-primary/30 transition-all text-sm font-semibold outline-none resize-none" placeholder="Provide your default shipping address" />
                 </div>
               </div>
 
-              <button disabled={isSaving} type="submit" className="w-full py-4 bg-gray-900 hover:bg-primary text-white font-black rounded-2xl transition-all shadow-xl hover:shadow-primary/20 uppercase tracking-widest">
+              <button disabled={isSaving} type="submit" className="w-full py-4 bg-primary text-primary-foreground hover:bg-primary/90 font-black rounded-2xl transition-all shadow-xl uppercase tracking-widest">
                 {isSaving ? 'Updating Profile...' : 'Save Profile Changes'}
               </button>
             </form>

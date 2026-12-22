@@ -125,27 +125,27 @@ export function Contact() {
               <form onSubmit={handleSubmit} className="space-y-8">
                 <div className="grid sm:grid-cols-2 gap-8">
                   <div>
-                    <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2">Legal First Name</label>
-                    <input type="text" required value={formData.firstName} onChange={e => setFormData({...formData, firstName: e.target.value})} className="w-full bg-gray-50 border border-gray-100 rounded-2xl px-5 py-4 focus:bg-white focus:ring-4 focus:ring-primary/5 transition-all font-bold outline-none" placeholder="John" />
+                    <label className="block text-[10px] font-black text-gray-600 uppercase tracking-widest mb-2">First Name</label>
+                    <input type="text" required value={formData.firstName} onChange={e => setFormData({...formData, firstName: e.target.value})} className="w-full bg-gray-50 text-gray-900 placeholder:text-gray-500 border border-gray-200 rounded-2xl px-5 py-4 focus:bg-white focus:ring-2 focus:ring-primary/30 transition-all font-bold outline-none" placeholder="John" />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2">Legal Last Name</label>
-                    <input type="text" required value={formData.lastName} onChange={e => setFormData({...formData, lastName: e.target.value})} className="w-full bg-gray-50 border border-gray-100 rounded-2xl px-5 py-4 focus:bg-white focus:ring-4 focus:ring-primary/5 transition-all font-bold outline-none" placeholder="Doe" />
+                    <label className="block text-[10px] font-black text-gray-600 uppercase tracking-widest mb-2">Last Name</label>
+                    <input type="text" required value={formData.lastName} onChange={e => setFormData({...formData, lastName: e.target.value})} className="w-full bg-gray-50 text-gray-900 placeholder:text-gray-500 border border-gray-200 rounded-2xl px-5 py-4 focus:bg-white focus:ring-2 focus:ring-primary/30 transition-all font-bold outline-none" placeholder="Doe" />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2">Digital Identity (Phone or Email)</label>
-                  <input type="text" required value={formData.emailOrPhone} onChange={e => setFormData({...formData, emailOrPhone: e.target.value})} className="w-full bg-gray-50 border border-gray-100 rounded-2xl px-5 py-4 focus:bg-white focus:ring-4 focus:ring-primary/5 transition-all font-bold outline-none" placeholder="080... or user@example.com" />
+                  <label className="block text-[10px] font-black text-gray-600 uppercase tracking-widest mb-2">Phone or Email</label>
+                  <input type="text" required value={formData.emailOrPhone} onChange={e => setFormData({...formData, emailOrPhone: e.target.value})} className="w-full bg-gray-50 text-gray-900 placeholder:text-gray-500 border border-gray-200 rounded-2xl px-5 py-4 focus:bg-white focus:ring-2 focus:ring-primary/30 transition-all font-bold outline-none" placeholder="080... or user@example.com" />
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2">Transmission Message</label>
-                  <textarea required value={formData.message} onChange={e => setFormData({...formData, message: e.target.value})} className="w-full bg-gray-50 border border-gray-100 rounded-2xl px-5 py-4 focus:bg-white focus:ring-4 focus:ring-primary/5 transition-all font-bold outline-none resize-none" rows={6} placeholder="How can our agents help you today?" />
+                  <label className="block text-[10px] font-black text-gray-600 uppercase tracking-widest mb-2">Message</label>
+                  <textarea required value={formData.message} onChange={e => setFormData({...formData, message: e.target.value})} className="w-full bg-gray-50 text-gray-900 placeholder:text-gray-500 border border-gray-200 rounded-2xl px-5 py-4 focus:bg-white focus:ring-2 focus:ring-primary/30 transition-all font-bold outline-none resize-none" rows={6} placeholder="How can our team help you today?" />
                 </div>
 
-                <button type="submit" disabled={loading} className="w-full bg-gray-900 text-white rounded-[24px] py-5 font-black uppercase tracking-widest hover:bg-primary transition-all shadow-xl hover:shadow-primary/20 flex items-center justify-center gap-3 group disabled:opacity-50">
-                  {loading ? 'Transmitting...' : 'Launch Message'}
+                <button type="submit" disabled={loading} className="w-full bg-primary text-primary-foreground rounded-[24px] py-5 font-black uppercase tracking-widest hover:bg-primary/90 transition-all shadow-xl flex items-center justify-center gap-3 group disabled:opacity-50">
+                  {loading ? 'Sending...' : 'Send Message'}
                   {!loading && <Send className="w-5 h-5 group-hover:translate-x-1 group-hover:-translate-y-1 transition-transform" />}
                 </button>
               </form>

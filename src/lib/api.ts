@@ -459,7 +459,7 @@ export async function createManualOrder(orderData: any, items: any[]) {
 }
 
 // ============================================================
-// Shipping Zones (Begoro default + editable other locations)
+// Shipping Zones (Berger default + editable other locations)
 // ============================================================
 export interface ShippingZone {
   id: string;
