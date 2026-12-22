@@ -494,7 +494,7 @@ export function ProductDetails() {
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true }}
                     key={rev.id} 
-                    className="bg-white dark:bg-gray-900 p-10 rounded-[40px] shadow-sm border border-gray-100 dark:border-gray-800 flex flex-col sm:flex-row gap-8"
+                    className="bg-white dark:bg-gray-900 p-5 sm:p-8 lg:p-10 rounded-3xl sm:rounded-[40px] shadow-sm border border-gray-100 dark:border-gray-800 flex flex-col sm:flex-row gap-5 sm:gap-8"
                   >
                     <div className="w-14 h-14 rounded-2xl bg-primary/5 dark:bg-primary/10 flex items-center justify-center shrink-0 border border-primary/10">
                       <span className="text-primary font-black text-xl">{(rev.customer_name || 'C').charAt(0).toUpperCase()}</span>
@@ -513,7 +513,7 @@ export function ProductDetails() {
                     </div>
                   </motion.div>
                 )) : (
-                  <div className="bg-white dark:bg-gray-900 p-20 rounded-[60px] text-center border-2 border-dashed border-gray-200 dark:border-gray-700">
+                  <div className="bg-white dark:bg-gray-900 p-8 sm:p-14 lg:p-20 rounded-3xl sm:rounded-[48px] text-center border-2 border-dashed border-gray-200 dark:border-gray-700">
                     <Star className="w-16 h-16 text-gray-300 dark:text-gray-600 mx-auto mb-6" />
                     <p className="text-gray-500 dark:text-gray-400 font-black italic uppercase tracking-widest text-sm">Be the first to tell your story.</p>
                   </div>

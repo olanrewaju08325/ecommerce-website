@@ -40,7 +40,7 @@ function DraggableHeader({ item, index, moveItem, removeItem, navigate }: Dragga
       }}
       className="p-4 sm:p-8 min-w-[200px] sm:min-w-[260px] md:min-w-[300px] relative group border-l border-gray-100 cursor-move bg-white hover:bg-gray-50 transition-colors"
     >
-      <div className="absolute top-4 left-4 p-2 text-gray-300 opacity-0 group-hover:opacity-100 transition-opacity">
+      <div className="absolute top-4 left-4 p-2 text-gray-500 opacity-70 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity" aria-hidden="true">
         <GripVertical className="w-4 h-4" />
       </div>
       <button 

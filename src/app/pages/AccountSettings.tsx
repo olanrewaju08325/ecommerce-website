@@ -166,9 +166,9 @@ export function AccountSettings() {
       <div className="bg-gradient-to-br from-gray-900 to-gray-800 rounded-[32px] p-8 text-white relative overflow-hidden shadow-2xl">
         <div className="absolute top-0 right-0 w-64 h-64 bg-primary/20 rounded-full translate-x-1/2 -translate-y-1/2 blur-3xl"></div>
         <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-6">
-          <div className="flex items-center gap-6">
+          <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-6 text-center sm:text-left">
             {/* Avatar */}
-            <div className="relative group">
+            <div className="relative group shrink-0">
               <div className="w-20 h-20 rounded-[24px] overflow-hidden bg-white/10 border border-white/20 flex items-center justify-center">
                 {avatarUrl ? (
                   <img src={avatarUrl} alt="Avatar" className="w-full h-full object-cover" />
@@ -181,15 +181,24 @@ export function AccountSettings() {
                 aria-label="Upload profile photo"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploadingAvatar}
-                className="absolute inset-0 bg-black/55 rounded-[24px] flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
+                className="absolute -bottom-1.5 -right-1.5 w-8 h-8 rounded-full bg-primary text-primary-foreground border-2 border-gray-900 shadow-lg flex items-center justify-center hover:bg-primary/90 active:scale-95 transition-all cursor-pointer"
               >
-                {uploadingAvatar ? <Upload className="w-5 h-5 text-white animate-bounce" /> : <Camera className="w-5 h-5 text-white" />}
+                {uploadingAvatar ? <Upload className="w-4 h-4 animate-bounce" aria-hidden="true" /> : <Camera className="w-4 h-4" aria-hidden="true" />}
               </button>
               <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleAvatarChange} />
             </div>
             <div>
-              <h2 className="text-3xl font-black tracking-tight">{name || 'LIMA Member'}</h2>
-              <p className="text-gray-200 font-medium">{user?.email}</p>
+              <h2 className="text-2xl sm:text-3xl font-black tracking-tight">{name || 'LIMA Member'}</h2>
+              <p className="text-gray-200 font-medium break-all">{user?.email}</p>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploadingAvatar}
+                className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2"
+              >
+                <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{uploadingAvatar ? 'Uploading photo...' : 'Change profile photo'}</span>
+              </button>
             </div>
           </div>
 

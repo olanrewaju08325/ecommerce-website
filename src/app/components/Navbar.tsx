@@ -97,14 +97,14 @@ export function Navbar() {
 
   return (
     <nav className="bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 sticky top-0 z-50 shadow-sm">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-20">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between h-16 sm:h-20 gap-2">
           {/* Logo */}
-          <Link to="/" className="flex items-center gap-2.5 shrink-0" aria-label={`${settings.logo_text} home`}>
+          <Link to="/" className="flex items-center gap-2 shrink-0 min-w-0" aria-label={`${settings.logo_text} home`}>
             {logoSrc ? (
-              <img src={logoSrc} alt={settings.logo_text} className="h-11 w-11 rounded-xl object-contain bg-white border border-gray-100 p-0.5 shadow-sm" />
+              <img src={logoSrc} alt={settings.logo_text} className="h-9 w-9 sm:h-11 sm:w-11 rounded-xl object-contain bg-white border border-gray-100 p-0.5 shadow-sm shrink-0" />
             ) : (
-              <div className="w-10 h-10 bg-primary rounded-xl flex items-center justify-center text-primary-foreground font-black">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 bg-primary rounded-xl flex items-center justify-center text-primary-foreground font-black shrink-0">
                 {settings.logo_text.charAt(0)}
               </div>
             )}
@@ -179,7 +179,7 @@ export function Navbar() {
           </div>
 
           {/* Right Section */}
-          <div className="flex items-center space-x-3 shrink-0">
+          <div className="flex items-center space-x-1.5 sm:space-x-3 shrink-0">
             {/* PWA Install Button */}
             <PWAInstallButton variant="navbar" />
 
@@ -328,6 +328,22 @@ export function Navbar() {
                   {link.label}
                 </Link>
               ))}
+              <Link
+                to="/account/wishlist"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`px-4 py-3 rounded-xl transition-colors font-medium flex items-center justify-between ${
+                  isActive('/account/wishlist')
+                    ? 'bg-primary/5 text-primary'
+                    : 'text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800'
+                }`}
+              >
+                <span>My Wishlist</span>
+                {wishlist.length > 0 && (
+                  <span className="bg-rose-600 text-white text-xs font-bold px-2 py-0.5 rounded-full">
+                    {wishlist.length}
+                  </span>
+                )}
+              </Link>
               {!user && (
                 <Link
                   to="/login"

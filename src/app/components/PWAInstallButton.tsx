@@ -175,25 +175,25 @@ export function PWAInstallButton({ variant = 'navbar', onAction }: PWAInstallBut
           <div
             role="region"
             aria-label="Install app prompt"
-            className="fixed bottom-24 md:bottom-5 left-3 right-3 md:right-auto md:max-w-sm z-40 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl p-3.5 flex items-center gap-3 animate-in fade-in slide-in-from-bottom-4 duration-300"
+            className="fixed bottom-[5.25rem] md:bottom-5 left-3 right-[4.5rem] sm:right-[4.75rem] md:right-auto md:max-w-sm z-40 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl p-2.5 sm:p-3.5 flex items-center gap-2.5 sm:gap-3 animate-in fade-in slide-in-from-bottom-4 duration-300"
           >
             <img
               src="/pwa-192x192.png"
               alt=""
-              className="w-11 h-11 rounded-xl border border-gray-200 bg-white shrink-0"
+              className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl border border-gray-200 bg-white shrink-0"
             />
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-black text-gray-900 dark:text-white leading-tight truncate">
+              <p className="text-xs sm:text-sm font-black text-gray-900 dark:text-white leading-tight truncate">
                 Install Lima App
               </p>
-              <p className="text-xs font-medium text-gray-600 dark:text-gray-300 truncate">
-                {isIOS ? 'Add to your iPhone home screen' : 'Fast access from your home screen'}
+              <p className="text-[11px] sm:text-xs font-medium text-gray-600 dark:text-gray-300 truncate">
+                {isIOS ? 'Add to home screen' : 'Quick home-screen access'}
               </p>
             </div>
             <button
               type="button"
               onClick={handleInstallClick}
-              className="px-3.5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-extrabold uppercase tracking-wider hover:bg-primary/90 transition-colors shrink-0"
+              className="px-2.5 sm:px-3.5 py-2 rounded-xl bg-primary text-primary-foreground text-[11px] sm:text-xs font-extrabold uppercase tracking-wider hover:bg-primary/90 transition-colors shrink-0"
             >
               Install
             </button>
@@ -201,7 +201,7 @@ export function PWAInstallButton({ variant = 'navbar', onAction }: PWAInstallBut
               type="button"
               aria-label="Dismiss install banner"
               onClick={handleDismissBanner}
-              className="p-1.5 rounded-lg text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors shrink-0"
+              className="p-1 sm:p-1.5 rounded-lg text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors shrink-0"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -249,9 +249,10 @@ export function PWAInstallButton({ variant = 'navbar', onAction }: PWAInstallBut
       <button
         type="button"
         onClick={handleInstallClick}
-        className="hidden md:flex items-center gap-1.5 px-3.5 py-2 bg-primary/10 text-primary dark:text-blue-300 dark:bg-blue-500/15 hover:bg-primary hover:text-primary-foreground transition-all rounded-full text-xs font-extrabold uppercase tracking-wider shadow-sm border border-primary/25 shrink-0"
+        aria-label="Install Lima Store app"
+        className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-primary/10 text-primary dark:text-blue-300 dark:bg-blue-500/15 hover:bg-primary hover:text-primary-foreground transition-all rounded-full text-[11px] sm:text-xs font-extrabold uppercase tracking-wider shadow-sm border border-primary/25 shrink-0 whitespace-nowrap"
       >
-        <Download className="w-3.5 h-3.5" aria-hidden="true" />
+        <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span>Install</span>
       </button>
       {guideModal}

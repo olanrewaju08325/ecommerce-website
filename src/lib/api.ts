@@ -229,8 +229,11 @@ export async function fetchAllOrders() {
 }
 
 export async function updateOrderStatus(id: string, status: string) {
-  const { error } = await supabase.from('orders').update({ status }).eq('id', id);
+  const { data, error } = await supabase.from('orders').update({ status }).eq('id', id).select('id');
   if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error('Order status was not updated. Check that your admin email is authorized in Supabase RLS rules.');
+  }
 }
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -269,8 +272,11 @@ export async function createDiscountCode(discountData: any) {
 }
 
 export async function toggleDiscountCode(id: string, active: boolean) {
-  const { error } = await supabase.from('discount_codes').update({ active }).eq('id', id);
+  const { data, error } = await supabase.from('discount_codes').update({ active }).eq('id', id).select('id');
   if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error('Discount code was not updated. Check that your admin email is authorized in Supabase RLS rules.');
+  }
 }
 
 export async function deleteDiscountCode(id: string) {
@@ -356,8 +362,11 @@ export async function fetchContactMessages() {
 }
 
 export async function markContactMessageRead(id: string) {
-  const { error } = await supabase.from('contact_messages').update({ is_read: true }).eq('id', id);
+  const { data, error } = await supabase.from('contact_messages').update({ is_read: true }).eq('id', id).select('id');
   if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error('Message status was not updated. Check admin permissions in Supabase.');
+  }
 }
 
 // Site Settings
@@ -368,8 +377,15 @@ export async function fetchSiteSettings() {
 }
 
 export async function updateSiteSettings(key: string, value: string) {
-  const { error } = await supabase.from('site_settings').upsert({ key, value }, { onConflict: 'key' });
+  const { data, error } = await supabase
+    .from('site_settings')
+    .upsert({ key, value: String(value ?? '') }, { onConflict: 'key' })
+    .select('key')
+    .single();
   if (error) throw error;
+  if (!data) {
+    throw new Error(`Setting "${key}" could not be saved. Check admin permissions in Supabase.`);
+  }
 }
 
 // Analytics for Admin
@@ -498,11 +514,12 @@ export interface ShippingZone {
   sort_order?: number;
 }
 
-export async function fetchShippingZones(activeOnly = false): Promise<ShippingZone[]> {
+export async function fetchShippingZones(activeOnly = false, options?: { throwOnError?: boolean }): Promise<ShippingZone[]> {
   let query = supabase.from('shipping_zones').select('*').order('sort_order', { ascending: true });
   if (activeOnly) query = query.eq('active', true);
   const { data, error } = await query;
   if (error) {
+    if (options?.throwOnError) throw error;
     console.warn('Could not load shipping_zones table:', error.message);
     return [];
   }
@@ -545,11 +562,12 @@ export interface PaymentMethod {
   sort_order?: number;
 }
 
-export async function fetchPaymentMethods(activeOnly = false): Promise<PaymentMethod[]> {
+export async function fetchPaymentMethods(activeOnly = false, options?: { throwOnError?: boolean }): Promise<PaymentMethod[]> {
   let query = supabase.from('payment_methods').select('*').order('sort_order', { ascending: true });
   if (activeOnly) query = query.eq('active', true);
   const { data, error } = await query;
   if (error) {
+    if (options?.throwOnError) throw error;
     console.warn('Could not load payment_methods table:', error.message);
     return [];
   }
@@ -577,8 +595,15 @@ export async function deletePaymentMethod(id: string) {
 }
 
 export async function updateOrderPaymentStatus(id: string, paymentStatus: string) {
-  const { error } = await supabase.from('orders').update({ payment_status: paymentStatus }).eq('id', id);
+  const { data, error } = await supabase
+    .from('orders')
+    .update({ payment_status: paymentStatus })
+    .eq('id', id)
+    .select('id');
   if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error('Payment status was not updated. Check that your admin email is authorized in Supabase RLS rules.');
+  }
 }
 
 // Pre-written WhatsApp order message helper (used after checkout and in Order History)

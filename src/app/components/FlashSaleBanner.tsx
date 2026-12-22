@@ -126,9 +126,9 @@ export function FlashSaleBanner() {
         <div className="flex items-center gap-2 sm:gap-4 shrink-0">
           <button
             type="button"
-            className={`hidden sm:block bg-white ${isSeasonalEnabled ? 'text-primary' : 'text-rose-600'} px-4 py-1 rounded-full text-xs font-black uppercase tracking-wider hover:bg-amber-100 transition-colors`}
+            className={`inline-flex items-center bg-white ${isSeasonalEnabled ? 'text-primary' : 'text-rose-600'} px-2.5 sm:px-4 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-xs font-black uppercase tracking-wider hover:bg-amber-100 transition-colors whitespace-nowrap`}
           >
-            Shop Now
+            Shop
           </button>
           <button
             type="button"

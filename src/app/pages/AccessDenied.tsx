@@ -7,7 +7,7 @@ export function AccessDenied() {
 
   return (
     <div className="min-h-screen bg-gray-50 flex items-center justify-center p-6 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')]">
-      <div className="max-w-md w-full bg-white rounded-[40px] shadow-2xl p-10 text-center space-y-8 border border-red-50">
+      <div className="max-w-md w-full bg-white rounded-[32px] sm:rounded-[40px] shadow-2xl p-6 sm:p-10 text-center space-y-6 sm:space-y-8 border border-red-50">
         <div className="flex justify-center">
           <div className="relative">
             <div className="w-24 h-24 bg-red-50 rounded-full flex items-center justify-center">

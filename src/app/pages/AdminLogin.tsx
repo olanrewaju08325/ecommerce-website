@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Lock, ArrowRight } from 'lucide-react';
+import { Lock, ArrowRight, AlertTriangle, LogOut } from 'lucide-react';
 import { Link, Navigate } from 'react-router';
 import { getAuthErrorMessage, useAuth } from '../context/AuthContext';
 import { toast } from 'sonner';
@@ -9,10 +9,11 @@ import { safeImageSrc } from '../../lib/security';
 export function AdminLogin() {
   const settings = useSiteSettings();
   const logoSrc = safeImageSrc(settings.logo_url, '/lima-logo.jpg');
-  const { user, isAdmin, signInWithGoogle, signInWithEmail } = useAuth();
+  const { user, isAdmin, signInWithGoogle, signInWithEmail, signOut } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const adminEmailConfigured = Boolean((import.meta.env.VITE_ADMIN_EMAIL || '').trim());
 
   // If already logged in AND is admin, take them right to portal
   if (user && isAdmin) {
@@ -61,6 +62,34 @@ export function AdminLogin() {
           <h2 className="text-2xl font-bold text-gray-900">Admin Portal</h2>
           <p className="text-gray-600 mt-1">Authorized personnel only</p>
         </div>
+
+        {!adminEmailConfigured && (
+          <div role="alert" className="mb-5 p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
+            <span>
+              <strong>Admin email not configured.</strong> Set <code className="font-mono font-bold">VITE_ADMIN_EMAIL</code> in your hosting environment variables and redeploy to allow admin access.
+            </span>
+          </div>
+        )}
+
+        {user && !isAdmin && (
+          <div role="alert" className="mb-5 p-4 rounded-2xl bg-red-50 border border-red-200 text-red-900 text-xs space-y-2.5">
+            <p>
+              Signed in as <strong>{user.email}</strong>, which is not authorized for admin access.
+            </p>
+            <button
+              type="button"
+              onClick={async () => {
+                await signOut();
+                toast.success('Signed out. You can now sign in with your admin account.');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-700 hover:bg-red-800 text-white font-bold transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+              Sign Out &amp; Switch Account
+            </button>
+          </div>
+        )}
 
         <button 
           onClick={handleGoogleSignIn}
