@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { useSiteSettings, useCategories } from '../context/SiteSettingsContext';
 import { safeHref, safeImageSrc, sanitizeWhatsAppNumber } from '../../lib/security';
 import { PWAInstallButton } from './PWAInstallButton';
+import { WhatsAppIcon } from './WhatsAppIcon';
 
 export function Footer() {
   const settings = useSiteSettings();
@@ -65,9 +66,9 @@ export function Footer() {
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="Chat with us on WhatsApp"
-                className="w-10 h-10 rounded-full bg-green-100 text-green-800 hover:bg-green-700 hover:text-white flex items-center justify-center transition-colors shadow-sm"
+                className="w-10 h-10 rounded-full bg-[#25D366] text-white hover:bg-[#1EBE5D] flex items-center justify-center transition-colors shadow-sm"
               >
-                <span className="font-bold text-xs">WA</span>
+                <WhatsAppIcon className="w-5 h-5" />
               </a>
               {socialLinks.map(({ href, label, Icon }) => (
                 <a

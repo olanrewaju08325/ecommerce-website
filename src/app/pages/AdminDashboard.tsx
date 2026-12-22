@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { LayoutDashboard, Package, Plus, Settings as SettingsIcon, LogOut, Trash2, ShoppingBag, Edit, Mail, MessageSquare, Percent, TrendingUp, DollarSign, Users, Eye, Image as ImageIcon, Zap, CheckCircle, AlertTriangle, Menu, X, Bell, Star, ChevronDown, RefreshCcw, Quote, Truck, Sparkles, MessageCircle, LayoutTemplate, FileImage, RotateCcw, Download } from 'lucide-react';
+import { LayoutDashboard, Package, Plus, Settings as SettingsIcon, LogOut, Trash2, ShoppingBag, Edit, Mail, MessageSquare, Percent, TrendingUp, DollarSign, Users, Eye, Image as ImageIcon, Zap, CheckCircle, AlertTriangle, Menu, X, Bell, Star, ChevronDown, RefreshCcw, Quote, Truck, Sparkles, LayoutTemplate, FileImage, RotateCcw, Download } from 'lucide-react';
+import { WhatsAppIcon } from '../components/WhatsAppIcon';
 import { useAuth } from '../context/AuthContext';
 import { fetchProducts, createProduct, deleteProduct, fetchAllOrders, updateOrderStatus, updateOrderPaymentStatus, updateProduct, fetchSiteSettings, updateSiteSettings, fetchDiscountCodes, toggleDiscountCode, createDiscountCode, deleteDiscountCode, fetchNewsletterSubscribers, fetchContactMessages, markContactMessageRead, fetchRevenueData, uploadProductImage, uploadSiteAsset, createCategory, deleteCategory, getSignedReceiptUrl } from '../../lib/api';
 import { Product } from '../data/products';
@@ -842,7 +843,7 @@ export function AdminDashboard() {
                                rel="noopener noreferrer"
                                className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
                              >
-                               <MessageCircle className="w-3 h-3" /> Chat Buyer
+                               <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366]" /> Chat Buyer
                              </a>
                            )}
                         </td>

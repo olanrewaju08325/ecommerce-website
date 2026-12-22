@@ -3,7 +3,8 @@ import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { fetchOrders, updateOrderStatus, buildWhatsAppOrderUrl, getSignedReceiptUrl } from '../../lib/api';
 import { formatNaira } from '../../lib/utils';
-import { Package, ChevronDown, ChevronUp, Clock, Truck, CheckCircle, ExternalLink, Zap, X, ShoppingCart, AlertTriangle, MessageCircle, Image as ImageIcon, Copy } from 'lucide-react';
+import { Package, ChevronDown, ChevronUp, Clock, Truck, CheckCircle, ExternalLink, Zap, X, ShoppingCart, AlertTriangle, Image as ImageIcon, Copy } from 'lucide-react';
+import { WhatsAppIcon } from '../components/WhatsAppIcon';
 import { format } from 'date-fns';
 import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
@@ -358,7 +359,7 @@ export function AccountOrders() {
                             rel="noopener noreferrer"
                             className="px-5 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold hover:bg-emerald-700 transition-all flex items-center gap-1.5"
                           >
-                            <MessageCircle className="w-3.5 h-3.5" />
+                            <WhatsAppIcon className="w-4 h-4" />
                             Confirm on WhatsApp
                           </a>
                         )}

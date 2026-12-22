@@ -25,13 +25,13 @@ import {
   ChevronRight,
   ArrowLeft,
   Copy,
-  MessageCircle,
   Landmark,
   Truck,
   Upload,
   Trash2,
   Image as ImageIcon,
 } from 'lucide-react';
+import { WhatsAppIcon } from './WhatsAppIcon';
 import { formatNaira, validateNigerianPhone } from '../../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -358,7 +358,7 @@ export function CheckoutModal({
                   rel="noopener noreferrer"
                   className="w-full py-3.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-2xl font-black uppercase text-xs tracking-wider flex items-center justify-center gap-2 shadow-lg transition-all"
                 >
-                  <MessageCircle className="w-5 h-5" aria-hidden="true" />
+                  <WhatsAppIcon className="w-5 h-5" />
                   Send Order on WhatsApp
                 </a>
                 <div className="grid grid-cols-2 gap-2.5">
