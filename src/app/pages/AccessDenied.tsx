@@ -27,21 +27,21 @@ export function AccessDenied() {
         <div className="flex flex-col gap-3">
           <Link 
             to="/" 
-            className="w-full bg-gray-900 text-white font-black py-4 rounded-2xl flex items-center justify-center gap-2 hover:bg-primary transition-all active:scale-95 shadow-lg"
+            className="w-full bg-primary text-primary-foreground font-black py-4 rounded-2xl flex items-center justify-center gap-2 hover:bg-primary/90 transition-all active:scale-95 shadow-lg"
           >
             <Home className="w-5 h-5" />
             Back to Home
           </Link>
           <button 
             onClick={() => navigate(-1)}
-            className="w-full bg-white border border-gray-100 text-gray-900 font-black py-4 rounded-2xl flex items-center justify-center gap-2 hover:bg-gray-50 transition-all active:scale-95 shadow-sm"
+            className="w-full bg-white border border-gray-200 text-gray-900 font-black py-4 rounded-2xl flex items-center justify-center gap-2 hover:bg-gray-50 transition-all active:scale-95 shadow-sm"
           >
             <ArrowLeft className="w-5 h-5" />
             Previous Page
           </button>
         </div>
 
-        <p className="text-[10px] font-black uppercase tracking-[0.2em] text-red-400">
+        <p className="text-[10px] font-black uppercase tracking-[0.2em] text-red-700">
           Error Code: SEC_403_ADMIN_ONLY
         </p>
       </div>

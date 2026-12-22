@@ -3,6 +3,7 @@ import { ShoppingBag, Heart, Settings, LogOut, Coins, User as UserIcon } from 'l
 import { useAuth } from '../context/AuthContext';
 import { useProfile } from '../context/ProfileContext';
 import { Navigate } from 'react-router';
+import { safeImageSrc } from '../../lib/security';
 
 export function Account() {
   const { user, signOut } = useAuth();
@@ -28,8 +29,12 @@ export function Account() {
             <div className="sticky top-28 bg-gray-50 rounded-[40px] border border-gray-100 p-8">
               <div className="flex flex-col items-center text-center pb-8 border-b border-gray-200">
                 <div className="relative mb-4 group">
-                  <div className="w-20 h-20 bg-primary text-white flex items-center justify-center rounded-[28px] font-black text-3xl shadow-xl shadow-primary/20 transition-transform group-hover:scale-105">
-                    {user.email?.charAt(0).toUpperCase()}
+                  <div className="w-20 h-20 bg-primary text-primary-foreground flex items-center justify-center rounded-[28px] font-black text-3xl shadow-xl shadow-primary/20 transition-transform group-hover:scale-105 overflow-hidden">
+                    {profile?.avatar_url ? (
+                      <img src={safeImageSrc(profile.avatar_url)} alt={profile.full_name || 'Member avatar'} className="w-full h-full object-cover" />
+                    ) : (
+                      user.email?.charAt(0).toUpperCase()
+                    )}
                   </div>
                   <div className="absolute -bottom-1 -right-1 w-7 h-7 bg-green-500 border-4 border-gray-50 rounded-full shadow-sm"></div>
                 </div>
@@ -37,7 +42,7 @@ export function Account() {
                    <h2 className="text-xl font-black text-gray-900 leading-none mb-1">
                       {profile?.full_name || user.user_metadata?.full_name || 'LIMA Member'}
                    </h2>
-                   <p className="text-xs text-gray-400 font-bold truncate max-w-[200px]">{user.email}</p>
+                   <p className="text-xs text-gray-600 font-bold truncate max-w-[200px]">{user.email}</p>
                 </div>
               </div>
               
@@ -48,7 +53,7 @@ export function Account() {
                        <Coins className="w-5 h-5" />
                     </div>
                     <div className="text-left leading-none">
-                       <div className="text-[9px] font-black text-gray-400 uppercase tracking-widest">Points</div>
+                       <div className="text-[9px] font-black text-gray-600 uppercase tracking-widest">Points</div>
                        <div className="text-sm font-black text-gray-900">{profile?.loyalty_points || 0}</div>
                     </div>
                  </div>
@@ -65,8 +70,8 @@ export function Account() {
                       to={item.path}
                       className={`flex items-center space-x-4 px-4 py-3.5 rounded-2xl transition-all font-bold text-sm ${
                         isActive
-                          ? 'bg-primary text-white shadow-lg shadow-primary/20'
-                          : 'text-gray-500 hover:bg-white hover:text-primary border border-transparent hover:border-gray-200'
+                          ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/20'
+                          : 'text-gray-700 hover:bg-white hover:text-primary border border-transparent hover:border-gray-200'
                       }`}
                     >
                       <Icon className="w-5 h-5" />

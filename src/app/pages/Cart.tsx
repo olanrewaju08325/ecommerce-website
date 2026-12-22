@@ -58,7 +58,7 @@ export function Cart() {
           </p>
           <Link
             to="/shop"
-            className="inline-flex items-center justify-center px-8 py-4 bg-primary hover:bg-primary/90 text-white rounded-xl font-medium transition-colors"
+            className="inline-flex items-center justify-center px-8 py-4 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl font-medium transition-colors"
           >
             Start Shopping
             <ArrowRight className="ml-2 w-5 h-5" />
@@ -222,7 +222,7 @@ export function Cart() {
 
               <button
                 onClick={handleProceedToCheckout}
-                className="w-full flex items-center justify-center py-4 bg-primary hover:bg-primary/90 text-white rounded-xl font-medium transition-colors"
+                className="w-full flex items-center justify-center py-4 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl font-medium transition-colors"
               >
                 Proceed to Checkout
                 <ArrowRight className="ml-2 w-5 h-5" />
@@ -279,7 +279,7 @@ export function Cart() {
                 </Link>
                 <button
                   onClick={() => { addToCart(product, 1); toast.success(`${product.name} added!`); }}
-                  className="w-full bg-primary text-white text-xs font-bold py-2 rounded-lg hover:bg-primary/90 transition-colors"
+                  className="w-full bg-primary text-primary-foreground text-xs font-bold py-2 rounded-lg hover:bg-primary/90 transition-colors"
                 >
                   Add to Cart
                 </button>

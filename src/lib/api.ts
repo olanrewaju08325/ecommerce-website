@@ -175,7 +175,13 @@ export async function uploadAvatar(file: File, userId: string) {
   if (error) throw error;
   const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(data.path);
 
-  await supabase.from('profiles').update({ avatar_url: urlData.publicUrl }).eq('id', userId);
+  const { error: profileError } = await supabase
+    .from('profiles')
+    .upsert({ id: userId, avatar_url: urlData.publicUrl }, { onConflict: 'id' })
+    .select('id, avatar_url')
+    .single();
+  if (profileError) throw profileError;
+
   return urlData.publicUrl;
 }
 
@@ -288,9 +294,30 @@ export async function fetchCustomers() {
   return data;
 }
 
-export async function updateUserProfileDetails(userId: string, updates: any) {
-  const { error } = await supabase.from('profiles').update(updates).eq('id', userId);
+export async function updateUserProfileDetails(
+  userId: string,
+  updates: {
+    full_name?: string | null;
+    phone?: string | null;
+    address?: string | null;
+    avatar_url?: string | null;
+    email?: string | null;
+  }
+) {
+  const payload: Record<string, string | null> = { id: userId };
+  if ('full_name' in updates) payload.full_name = updates.full_name?.trim() || null;
+  if ('phone' in updates) payload.phone = updates.phone?.trim() || null;
+  if ('address' in updates) payload.address = updates.address?.trim() || null;
+  if ('avatar_url' in updates) payload.avatar_url = updates.avatar_url?.trim() || null;
+  if ('email' in updates) payload.email = updates.email?.trim() || null;
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .upsert(payload, { onConflict: 'id' })
+    .select('*')
+    .single();
   if (error) throw error;
+  return data;
 }
 
 // Reviews

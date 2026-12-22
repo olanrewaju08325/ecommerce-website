@@ -365,7 +365,7 @@ export function AdminDashboard() {
                 return (
                   <div key={i} className="group bg-white dark:bg-gray-950 rounded-[40px] p-8 border border-gray-100 dark:border-gray-800 hover:border-primary/20 transition-all shadow-sm hover:shadow-2xl hover:shadow-primary/5">
                     <div className="flex items-center justify-between mb-6">
-                       <div className="p-4 bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-white rounded-3xl group-hover:bg-primary group-hover:text-white transition-colors duration-500">
+                       <div className="p-4 bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-white rounded-3xl group-hover:bg-primary group-hover:text-primary-foreground transition-colors duration-500">
                           <Icon className="w-6 h-6" />
                        </div>
                        <div className={`text-[10px] font-black px-2.5 py-1 rounded-full uppercase tracking-widest ${stat.trend === 'up' ? 'bg-green-50 text-green-600' : stat.trend === 'down' ? 'bg-rose-50 text-rose-600' : 'bg-gray-100 text-gray-500'}`}>
@@ -551,7 +551,7 @@ export function AdminDashboard() {
                       {messages.filter(m => !m.is_read).slice(0, 5).map((msg) => (
                         <div key={msg.id} className="flex items-center justify-between p-5 bg-gray-50/50 dark:bg-gray-900/50 rounded-[28px] border border-gray-50 dark:border-gray-800">
                            <div className="flex items-center gap-4">
-                              <div className="w-12 h-12 rounded-2xl bg-primary text-white flex items-center justify-center font-black text-lg">
+                              <div className="w-12 h-12 rounded-2xl bg-primary text-primary-foreground flex items-center justify-center font-black text-lg">
                                  {msg.name.charAt(0)}
                               </div>
                               <div>
@@ -588,8 +588,8 @@ export function AdminDashboard() {
                 <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mt-1">Total throughput management</p>
               </div>
               <div className="flex gap-2">
-                 <button className="px-5 py-2.5 bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl text-[10px] font-black uppercase tracking-widest text-gray-500 shadow-sm">Export XML</button>
-                 <button className="px-5 py-2.5 bg-gray-900 dark:bg-white text-white dark:text-gray-900 rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-xl">Batch Print</button>
+                 <button className="px-5 py-2.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-2xl text-[10px] font-black uppercase tracking-widest text-gray-700 dark:text-gray-200 shadow-sm hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">Export XML</button>
+                 <button className="px-5 py-2.5 bg-primary text-primary-foreground hover:bg-primary/90 rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-xl transition-colors">Batch Print</button>
               </div>
             </div>
             
@@ -1235,7 +1235,7 @@ export function AdminDashboard() {
                         {discounts.map((disc) => (
                            <div key={disc.id} className="group flex items-center justify-between p-6 bg-gray-50/50 dark:bg-gray-900/50 rounded-3xl border border-gray-100 dark:border-gray-800 hover:border-primary/20 transition-all">
                               <div className="flex items-center gap-6">
-                                 <div className={`w-14 h-14 rounded-2xl flex items-center justify-center text-white shadow-lg ${disc.active ? 'bg-primary' : 'bg-gray-400 grayscale'}`}>
+                                 <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-lg ${disc.active ? 'bg-primary text-primary-foreground' : 'bg-gray-500 text-white grayscale'}`}>
                                     <Percent className="w-6 h-6" />
                                  </div>
                                  <div>
@@ -1297,7 +1297,7 @@ export function AdminDashboard() {
                   <h1 className="text-4xl font-black text-gray-900 dark:text-white tracking-tighter uppercase">Broadcast Cluster</h1>
                   <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mt-1">Newsletter subscriber database</p>
                </div>
-               <button className="px-8 py-4 bg-gray-900 dark:bg-white text-white dark:text-gray-900 rounded-[28px] text-[10px] font-black uppercase tracking-widest shadow-xl active:scale-95">Export Registry</button>
+               <button className="px-8 py-4 bg-primary text-primary-foreground hover:bg-primary/90 rounded-[28px] text-[10px] font-black uppercase tracking-widest shadow-xl active:scale-95 transition-colors">Export Registry</button>
             </div>
 
             <div className="bg-white dark:bg-gray-950 rounded-[48px] shadow-sm border border-gray-100 dark:border-gray-800 overflow-hidden">
@@ -1639,7 +1639,7 @@ export function AdminDashboard() {
                         {categories.map((cat) => (
                            <div key={cat.id} className="group flex items-center justify-between p-6 bg-gray-50/50 dark:bg-gray-900/50 rounded-3xl border border-gray-100 dark:border-gray-800 hover:border-primary/20 transition-all">
                               <div className="flex items-center gap-6">
-                                 <div className="w-14 h-14 bg-white dark:bg-black rounded-2xl flex items-center justify-center text-gray-400 shadow-inner group-hover:bg-primary group-hover:text-white transition-all duration-500">
+                                 <div className="w-14 h-14 bg-white dark:bg-black rounded-2xl flex items-center justify-center text-gray-600 dark:text-gray-300 shadow-inner group-hover:bg-primary group-hover:text-primary-foreground transition-all duration-500">
                                     <Menu className="w-6 h-6" />
                                  </div>
                                  <div>
@@ -1706,7 +1706,7 @@ export function AdminDashboard() {
                        <tr key={cust.id} className="hover:bg-gray-50/30 dark:hover:bg-gray-900/30 transition-colors group">
                          <td className="p-8">
                             <div className="flex items-center gap-4">
-                               <div className="w-12 h-12 rounded-full bg-primary text-white flex items-center justify-center font-black text-xl shadow-lg shadow-primary/20">
+                               <div className="w-12 h-12 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-black text-xl shadow-lg shadow-primary/20">
                                   {cust.full_name?.charAt(0) || cust.email?.charAt(0).toUpperCase()}
                                </div>
                                <div>
@@ -1810,8 +1810,10 @@ export function AdminDashboard() {
          <header className="h-24 bg-white/80 dark:bg-gray-950/80 backdrop-blur-2xl border-b border-gray-100 dark:border-white/5 flex items-center justify-between px-8 lg:px-16 shrink-0 relative z-[90]">
            <div className="flex items-center gap-6">
                <button 
+                  type="button"
+                  aria-label="Open menu"
                   onClick={() => setMobileMenuOpen(true)}
-                  className="lg:hidden p-4 bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl hover:bg-white dark:hover:bg-black transition-all active:scale-90"
+                  className="lg:hidden p-4 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-2xl hover:bg-white dark:hover:bg-black transition-all active:scale-90"
                >
                   <Menu className="w-6 h-6 text-gray-900 dark:text-white" />
                </button>
@@ -1844,7 +1846,7 @@ export function AdminDashboard() {
               
               <div className="flex items-center gap-4">
                  <div className="relative group">
-                    <button className="w-14 h-14 bg-gray-50 dark:bg-gray-900 hover:bg-white dark:hover:bg-black border border-gray-100 dark:border-gray-800 rounded-2xl flex items-center justify-center text-gray-400 hover:text-primary transition-all duration-300">
+                    <button type="button" aria-label="Notifications" className="w-14 h-14 bg-gray-50 dark:bg-gray-900 hover:bg-white dark:hover:bg-black border border-gray-200 dark:border-gray-700 rounded-2xl flex items-center justify-center text-gray-600 dark:text-gray-200 hover:text-primary transition-all duration-300">
                        <Bell className="w-6 h-6" />
                        <span className="absolute top-3 right-3 w-3 h-3 bg-rose-500 rounded-full border-4 border-white dark:border-gray-950"></span>
                     </button>
@@ -1855,7 +1857,7 @@ export function AdminDashboard() {
                              <div className="w-10 h-10 bg-amber-50 dark:bg-amber-900/20 rounded-xl flex items-center justify-center"><Zap className="w-5 h-5 text-amber-500" /></div>
                              <div>
                                 <p className="text-[10px] font-black text-gray-900 dark:text-white uppercase">Flash Sale Trigger</p>
-                                <p className="text-[9px] text-gray-400 uppercase tracking-widest font-bold">Expires in 2 units of time</p>
+                                <p className="text-[9px] text-gray-600 dark:text-gray-300 uppercase tracking-widest font-bold">Expires in 2 units of time</p>
                              </div>
                           </div>
                        </div>
@@ -1863,7 +1865,7 @@ export function AdminDashboard() {
                  </div>
                  
                  <div className="flex items-center gap-5 p-2 pr-6 bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-[28px] hover:bg-white dark:hover:bg-black transition-all cursor-pointer group">
-                    <div className="w-12 h-12 bg-gray-900 dark:bg-primary text-white rounded-[20px] flex items-center justify-center font-black text-lg transition-transform group-hover:scale-105">
+                    <div className="w-12 h-12 bg-gray-900 dark:bg-primary text-white dark:text-primary-foreground rounded-[20px] flex items-center justify-center font-black text-lg transition-transform group-hover:scale-105">
                        {user?.email?.charAt(0).toUpperCase()}
                     </div>
                     <div className="text-left hidden sm:block">

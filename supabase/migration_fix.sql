@@ -615,4 +615,155 @@ BEGIN
   END LOOP;
 END $$;
 
+-- 13. PROFILES PERSISTENCE, SIGNUP TRIGGER & AVATARS STORAGE BUCKET
+CREATE TABLE IF NOT EXISTS public.profiles (
+  id             uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  email          text,
+  full_name      text,
+  phone          text,
+  address        text,
+  avatar_url     text,
+  loyalty_points integer NOT NULL DEFAULT 0,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  updated_at     timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS email          text;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS full_name      text;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS phone          text;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS address        text;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS avatar_url     text;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS loyalty_points integer NOT NULL DEFAULT 0;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS created_at     timestamptz NOT NULL DEFAULT now();
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS updated_at     timestamptz NOT NULL DEFAULT now();
+
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "profiles_self_read"   ON public.profiles;
+DROP POLICY IF EXISTS "profiles_self_insert" ON public.profiles;
+DROP POLICY IF EXISTS "profiles_self_update" ON public.profiles;
+DROP POLICY IF EXISTS "profiles_admin_read"  ON public.profiles;
+
+CREATE POLICY "profiles_self_read" ON public.profiles
+  FOR SELECT USING (auth.uid() = id);
+
+CREATE POLICY "profiles_self_insert" ON public.profiles
+  FOR INSERT WITH CHECK (auth.uid() = id);
+
+CREATE POLICY "profiles_self_update" ON public.profiles
+  FOR UPDATE USING (auth.uid() = id) WITH CHECK (auth.uid() = id);
+
+CREATE POLICY "profiles_admin_read" ON public.profiles
+  FOR SELECT USING (public.is_admin());
+
+-- Prevent client INSERT or UPDATE from forging loyalty_points
+CREATE OR REPLACE FUNCTION public.protect_profile_loyalty_points()
+RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF COALESCE(NEW.loyalty_points, 0) <> 0
+       AND NOT public.is_admin()
+       AND current_user NOT IN ('postgres', 'supabase_admin', 'service_role') THEN
+      NEW.loyalty_points := 0;
+    END IF;
+    NEW.created_at := COALESCE(NEW.created_at, now());
+    NEW.updated_at := now();
+    RETURN NEW;
+  END IF;
+
+  IF NEW.loyalty_points IS DISTINCT FROM OLD.loyalty_points
+     AND NOT public.is_admin()
+     AND current_user NOT IN ('postgres', 'supabase_admin', 'service_role')
+     AND COALESCE(current_setting('app.allow_points_update', true), '') <> 'true' THEN
+    NEW.loyalty_points := OLD.loyalty_points;
+  END IF;
+  NEW.updated_at := now();
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SET search_path = public;
+
+DROP TRIGGER IF EXISTS trg_protect_profile_loyalty_points ON public.profiles;
+CREATE TRIGGER trg_protect_profile_loyalty_points
+  BEFORE INSERT OR UPDATE ON public.profiles
+  FOR EACH ROW EXECUTE PROCEDURE public.protect_profile_loyalty_points();
+
+-- Auto-create profile row for every new email or Google OAuth user
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS trigger AS $$
+BEGIN
+  INSERT INTO public.profiles (id, email, full_name, avatar_url)
+  VALUES (
+    NEW.id,
+    NEW.email,
+    COALESCE(NEW.raw_user_meta_data->>'full_name', NEW.raw_user_meta_data->>'name'),
+    COALESCE(NEW.raw_user_meta_data->>'avatar_url', NEW.raw_user_meta_data->>'picture')
+  )
+  ON CONFLICT (id) DO UPDATE SET
+    email = COALESCE(public.profiles.email, EXCLUDED.email),
+    full_name = COALESCE(public.profiles.full_name, EXCLUDED.full_name),
+    avatar_url = COALESCE(public.profiles.avatar_url, EXCLUDED.avatar_url);
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE PROCEDURE public.handle_new_user();
+
+-- Backfill any existing auth.users missing a profiles row
+INSERT INTO public.profiles (id, email, full_name, avatar_url)
+SELECT
+  u.id,
+  u.email,
+  COALESCE(u.raw_user_meta_data->>'full_name', u.raw_user_meta_data->>'name'),
+  COALESCE(u.raw_user_meta_data->>'avatar_url', u.raw_user_meta_data->>'picture')
+FROM auth.users u
+LEFT JOIN public.profiles p ON p.id = u.id
+WHERE p.id IS NULL
+ON CONFLICT (id) DO NOTHING;
+
+-- Avatars Storage bucket (public read, owner-only upload/update/delete)
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'avatars',
+  'avatars',
+  true,
+  5242880,
+  ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+)
+ON CONFLICT (id) DO UPDATE SET
+  public = true,
+  file_size_limit = 5242880,
+  allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+
+DROP POLICY IF EXISTS "avatars_public_read"  ON storage.objects;
+DROP POLICY IF EXISTS "avatars_owner_upload" ON storage.objects;
+DROP POLICY IF EXISTS "avatars_owner_update" ON storage.objects;
+DROP POLICY IF EXISTS "avatars_owner_delete" ON storage.objects;
+
+CREATE POLICY "avatars_public_read" ON storage.objects
+  FOR SELECT USING (bucket_id = 'avatars');
+
+CREATE POLICY "avatars_owner_upload" ON storage.objects
+  FOR INSERT WITH CHECK (
+    bucket_id = 'avatars'
+    AND auth.role() = 'authenticated'
+    AND (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+CREATE POLICY "avatars_owner_update" ON storage.objects
+  FOR UPDATE USING (
+    bucket_id = 'avatars'
+    AND auth.role() = 'authenticated'
+    AND (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+CREATE POLICY "avatars_owner_delete" ON storage.objects
+  FOR DELETE USING (
+    bucket_id = 'avatars'
+    AND auth.role() = 'authenticated'
+    AND (storage.foldername(name))[1] = auth.uid()::text
+  );
+
 NOTIFY pgrst, 'reload schema';

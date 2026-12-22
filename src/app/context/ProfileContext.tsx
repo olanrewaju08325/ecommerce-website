@@ -46,12 +46,15 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   }, [user]);
 
   const updateProfile = async (updates: Partial<Profile>) => {
-    if (!user) return;
-    try {
-      await updateUserProfileDetails(user.id, updates);
+    if (!user) throw new Error('Please sign in to update your profile.');
+    const saved = await updateUserProfileDetails(user.id, {
+      ...updates,
+      email: user.email ?? null,
+    });
+    if (saved) {
+      setProfile(saved as Profile);
+    } else {
       await refreshProfile();
-    } catch (e) {
-      throw e;
     }
   };
 

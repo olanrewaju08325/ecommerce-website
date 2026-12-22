@@ -239,7 +239,7 @@ export function Promotions() {
             </div>
             <h3 className="text-2xl font-bold text-gray-900 mb-2">No Active Deals Right Now</h3>
             <p className="text-gray-500 font-medium mb-8">Check back soon for our next seasonal offer or flash deal!</p>
-            <Link to="/shop" className="inline-flex items-center px-8 py-4 bg-gray-900 text-white rounded-2xl font-bold hover:bg-primary transition-all">
+            <Link to="/shop" className="inline-flex items-center px-8 py-4 bg-primary text-primary-foreground rounded-2xl font-bold hover:bg-primary/90 transition-all">
               Continue Shopping
               <ArrowRight className="ml-2 w-5 h-5" />
             </Link>

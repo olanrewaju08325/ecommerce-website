@@ -159,17 +159,17 @@ export function AccountOrders() {
 
       <div>
         <h2 className="text-3xl font-black text-gray-900 tracking-tight leading-none mb-2">Order History</h2>
-        <p className="text-sm font-medium text-gray-400">Track and manage your recent purchases</p>
+        <p className="text-sm font-medium text-gray-600">Track and manage your recent purchases</p>
       </div>
 
       {orders.length === 0 ? (
-        <div className="text-center py-24 bg-gray-50 rounded-[40px] border-2 border-dashed border-gray-100">
+        <div className="text-center py-24 bg-gray-50 rounded-[40px] border-2 border-dashed border-gray-200">
           <div className="w-20 h-20 bg-white rounded-3xl flex items-center justify-center mx-auto mb-6 shadow-sm">
-            <Package className="w-10 h-10 text-gray-300" />
+            <Package className="w-10 h-10 text-gray-400" />
           </div>
           <h3 className="text-xl font-bold text-gray-900 mb-2">No orders found</h3>
-          <p className="text-gray-500 font-medium mb-8">You haven't placed any orders yet.</p>
-          <Link to="/shop" className="px-8 py-4 bg-gray-900 text-white rounded-2xl font-bold hover:bg-primary transition-all">
+          <p className="text-gray-600 font-medium mb-8">You haven't placed any orders yet.</p>
+          <Link to="/shop" className="inline-block px-8 py-4 bg-primary text-primary-foreground rounded-2xl font-bold hover:bg-primary/90 transition-all">
             Start Shopping
           </Link>
         </div>
@@ -192,7 +192,7 @@ export function AccountOrders() {
                   className="p-6 cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                 >
                   <div className="flex items-center gap-4">
-                    <div className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-colors ${isExpanded ? 'bg-primary text-white' : 'bg-gray-50 text-gray-400 group-hover:bg-gray-100'}`}>
+                    <div className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-colors ${isExpanded ? 'bg-primary text-primary-foreground' : 'bg-gray-100 text-gray-600 group-hover:bg-gray-200'}`}>
                       <Package className="w-6 h-6" />
                     </div>
                     <div>
@@ -249,7 +249,7 @@ export function AccountOrders() {
 
                     <div className="grid lg:grid-cols-3 gap-8 mb-8">
                       <div className="lg:col-span-2 space-y-4">
-                        <h4 className="text-xs font-black uppercase tracking-widest text-gray-400 mb-4">Order Items</h4>
+                        <h4 className="text-xs font-black uppercase tracking-widest text-gray-600 mb-4">Order Items</h4>
                         {order.order_items?.map((item: any) => (
                           <div key={item.id} className="flex items-center gap-4 group/item">
                             <div className="w-16 h-16 rounded-2xl bg-gray-50 overflow-hidden border border-gray-100 shrink-0">
@@ -257,7 +257,7 @@ export function AccountOrders() {
                             </div>
                             <div className="flex-1 min-w-0">
                               <h5 className="font-bold text-gray-900 truncate">{item.product?.name}</h5>
-                              <div className="text-xs text-gray-500 font-medium">{item.quantity} unit{item.quantity > 1 ? 's' : ''} × {formatNaira(item.unit_price)}</div>
+                              <div className="text-xs text-gray-600 font-medium">{item.quantity} unit{item.quantity > 1 ? 's' : ''} × {formatNaira(item.unit_price)}</div>
                             </div>
                             <div className="text-sm font-black text-gray-900">{formatNaira(item.unit_price * item.quantity)}</div>
                           </div>
@@ -265,7 +265,7 @@ export function AccountOrders() {
                       </div>
 
                       <div className="bg-gray-50/50 rounded-2xl p-6 border border-gray-100">
-                        <h4 className="text-xs font-black uppercase tracking-widest text-gray-400 mb-4">Payment Summary</h4>
+                        <h4 className="text-xs font-black uppercase tracking-widest text-gray-600 mb-4">Payment Summary</h4>
                         <div className="space-y-3">
                           <div className="flex justify-between text-sm font-medium text-gray-500">
                             <span>Order Subtotal</span>

@@ -81,41 +81,41 @@ export function Contact() {
               <h2 className="text-2xl font-black text-gray-900 mb-6 uppercase tracking-tight">Direct Access</h2>
               <div className="space-y-6">
                 <div className="flex items-start gap-5 p-6 bg-gray-50 rounded-3xl border border-gray-100 hover:border-primary/20 transition-colors group">
-                  <div className="w-12 h-12 bg-white rounded-2xl flex items-center justify-center shadow-lg shadow-gray-200 group-hover:bg-primary group-hover:text-white transition-all">
+                  <div className="w-12 h-12 bg-white text-gray-800 rounded-2xl flex items-center justify-center shadow-lg shadow-gray-200 group-hover:bg-primary group-hover:text-primary-foreground transition-all">
                     <Mail className="w-6 h-6" />
                   </div>
                   <div>
-                    <div className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">E-mail Dispatch</div>
+                    <div className="text-[10px] font-black text-gray-600 uppercase tracking-widest mb-1">E-mail Dispatch</div>
                     <div className="font-bold text-gray-900">{settings.contact_email}</div>
                   </div>
                 </div>
 
                 <div className="flex items-start gap-5 p-6 bg-gray-50 rounded-3xl border border-gray-100 hover:border-primary/20 transition-colors group">
-                  <div className="w-12 h-12 bg-white rounded-2xl flex items-center justify-center shadow-lg shadow-gray-200 group-hover:bg-primary group-hover:text-white transition-all">
+                  <div className="w-12 h-12 bg-white text-gray-800 rounded-2xl flex items-center justify-center shadow-lg shadow-gray-200 group-hover:bg-primary group-hover:text-primary-foreground transition-all">
                     <Phone className="w-6 h-6" />
                   </div>
                   <div>
-                    <div className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Voice & WhatsApp</div>
+                    <div className="text-[10px] font-black text-gray-600 uppercase tracking-widest mb-1">Voice & WhatsApp</div>
                     <div className="font-bold text-gray-900">{settings.contact_phone}</div>
                   </div>
                 </div>
 
                 <div className="flex items-start gap-5 p-6 bg-gray-50 rounded-3xl border border-gray-100 hover:border-primary/20 transition-colors group">
-                  <div className="w-12 h-12 bg-white rounded-2xl flex items-center justify-center shadow-lg shadow-gray-200 group-hover:bg-primary group-hover:text-white transition-all">
+                  <div className="w-12 h-12 bg-white text-gray-800 rounded-2xl flex items-center justify-center shadow-lg shadow-gray-200 group-hover:bg-primary group-hover:text-primary-foreground transition-all">
                     <MapPin className="w-6 h-6" />
                   </div>
                   <div>
-                    <div className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Central Office</div>
+                    <div className="text-[10px] font-black text-gray-600 uppercase tracking-widest mb-1">Central Office</div>
                     <div className="font-bold text-gray-900">{settings.contact_address}</div>
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="p-8 bg-primary rounded-[32px] text-white">
-              <Clock className="w-8 h-8 mb-4 text-emerald-400" />
+            <div className="p-8 bg-primary rounded-[32px] text-primary-foreground">
+              <Clock className="w-8 h-8 mb-4" />
               <div className="text-xl font-black mb-2 uppercase tracking-tight">Active Hours</div>
-              <p className="text-primary-foreground/80 font-medium text-sm leading-relaxed">Our dispatch and support engines run from Monday to Saturday, 8:00 AM — 6:00 PM WAT.</p>
+              <p className="text-primary-foreground/90 font-medium text-sm leading-relaxed">Our dispatch and support engines run from Monday to Saturday, 8:00 AM — 6:00 PM WAT.</p>
             </div>
           </div>
 

@@ -658,7 +658,7 @@ export function CheckoutModal({
                         }`}
                       >
                         <div className="flex items-center gap-3">
-                          <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${usePoints ? 'bg-primary text-white' : 'bg-amber-100 text-amber-600'}`}>
+                          <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${usePoints ? 'bg-primary text-primary-foreground' : 'bg-amber-100 text-amber-700'}`}>
                             <Coins className="w-5 h-5" />
                           </div>
                           <div className="text-left">

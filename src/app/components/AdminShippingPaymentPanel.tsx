@@ -211,7 +211,7 @@ export function AdminShippingPaymentPanel() {
                 </div>
                 <button
                   type="submit"
-                  className="w-full py-3.5 bg-primary text-white rounded-xl font-black uppercase text-xs tracking-widest flex items-center justify-center gap-2 hover:bg-primary/90 transition-all"
+                  className="w-full py-3.5 bg-primary text-primary-foreground rounded-xl font-black uppercase text-xs tracking-widest flex items-center justify-center gap-2 hover:bg-primary/90 transition-all"
                 >
                   {zoneForm.id ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
                   {zoneForm.id ? 'Update Location' : 'Save Location'}
@@ -224,7 +224,7 @@ export function AdminShippingPaymentPanel() {
                 Active & Saved Locations ({zones.length})
               </h2>
               {zones.length === 0 ? (
-                <p className="text-sm text-gray-400 py-8 text-center">
+                <p className="text-sm text-gray-600 dark:text-gray-300 py-8 text-center">
                   No shipping zones found. Run the latest SQL migration to create Berger and default zones.
                 </p>
               ) : (

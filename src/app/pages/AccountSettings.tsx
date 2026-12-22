@@ -34,13 +34,11 @@ export function AccountSettings() {
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    if (profile) {
-      setName(profile.full_name || '');
-      setPhone(profile.phone || '');
-      setAddress(profile.address || '');
-      setAvatarUrl(profile.avatar_url || '');
-    }
-  }, [profile]);
+    setName(profile?.full_name || user?.user_metadata?.full_name || user?.user_metadata?.name || '');
+    setPhone(profile?.phone || '');
+    setAddress(profile?.address || '');
+    setAvatarUrl(profile?.avatar_url || user?.user_metadata?.avatar_url || user?.user_metadata?.picture || '');
+  }, [profile, user]);
 
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,8 +69,8 @@ export function AccountSettings() {
       setAvatarUrl(url);
       await refreshProfile();
       toast.success('Profile photo updated!');
-    } catch {
-      toast.error('Failed to upload photo. Ensure avatars bucket exists in Supabase Storage.');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to upload photo. Ensure avatars bucket exists in Supabase Storage.');
     } finally {
       setUploadingAvatar(false);
     }
@@ -191,7 +189,7 @@ export function AccountSettings() {
             </div>
             <div>
               <h2 className="text-3xl font-black tracking-tight">{name || 'LIMA Member'}</h2>
-              <p className="text-white/60 font-medium">{user?.email}</p>
+              <p className="text-gray-200 font-medium">{user?.email}</p>
             </div>
           </div>
 
@@ -199,7 +197,7 @@ export function AccountSettings() {
             onClick={handleLoadLoyalty}
             className="bg-white/10 backdrop-blur-xl p-6 rounded-[28px] border border-white/20 flex items-center gap-4 hover:bg-white/20 transition-all text-left"
           >
-            <div className="w-12 h-12 bg-primary rounded-2xl flex items-center justify-center text-white shadow-lg shadow-primary/20">
+            <div className="w-12 h-12 bg-primary rounded-2xl flex items-center justify-center text-primary-foreground shadow-lg shadow-primary/20">
               <Coins className="w-6 h-6" />
             </div>
             <div>
@@ -222,12 +220,13 @@ export function AccountSettings() {
               {[...Array(4)].map((_, i) => <div key={i} className="h-14 bg-gray-50 rounded-2xl animate-pulse" />)}
             </div>
           ) : transactions.length === 0 ? (
-            <p className="text-center text-gray-400 py-8 font-medium">No loyalty transactions yet. Place an order to start earning!</p>
+            <p className="text-center text-gray-600 py-8 font-medium">No loyalty transactions yet. Place an order to start earning!</p>
           ) : (
             <div className="space-y-3">
               {transactions.map((tx) => {
                 const cfg = getTxConfig(tx.type);
                 const Icon = cfg.icon;
+                const txDate = tx.earned_at || tx.created_at;
                 return (
                   <div key={tx.id} className="flex items-center gap-4 p-4 rounded-2xl bg-gray-50/50 border border-gray-100 hover:border-gray-200 transition-colors">
                     <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${cfg.color}`}>
@@ -235,7 +234,7 @@ export function AccountSettings() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-bold text-gray-900">{tx.description || 'Transaction'}</div>
-                      <div className="text-xs text-gray-400 font-medium">{format(new Date(tx.created_at), 'MMM dd, yyyy · h:mm a')}</div>
+                      <div className="text-xs text-gray-600 font-medium">{txDate ? format(new Date(txDate), 'MMM dd, yyyy · h:mm a') : '—'}</div>
                     </div>
                     <div className={`text-sm font-black ${cfg.textColor}`}>
                       {cfg.sign}{tx.points > 0 ? '+' : ''}{tx.points} pts
@@ -259,7 +258,7 @@ export function AccountSettings() {
             <form onSubmit={handleUpdate} className="space-y-6">
               <div className="grid sm:grid-cols-2 gap-6">
                 <div>
-                  <label className="block text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2 ml-1">Email (Read Only)</label>
+                  <label className="block text-[10px] font-black uppercase tracking-widest text-gray-600 mb-2 ml-1">Email (Read Only)</label>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
                       <Mail className="h-5 w-5 text-gray-500" />
@@ -268,10 +267,10 @@ export function AccountSettings() {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2 ml-1">Display Name</label>
+                  <label className="block text-[10px] font-black uppercase tracking-widest text-gray-600 mb-2 ml-1">Display Name</label>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                      <User className="h-5 w-5 text-gray-400" />
+                      <User className="h-5 w-5 text-gray-500" />
                     </div>
                     <input type="text" value={name} onChange={(e) => setName(e.target.value)} className="w-full pl-12 pr-4 py-4 bg-gray-50 text-gray-900 placeholder:text-gray-500 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-primary/30 transition-all text-sm font-semibold outline-none" placeholder="Your full name" />
                   </div>
@@ -309,7 +308,7 @@ export function AccountSettings() {
             <h3 className="text-lg font-black text-red-600 mb-2 flex items-center gap-2">
               <Trash2 className="w-5 h-5" /> Danger Zone
             </h3>
-            <p className="text-sm text-gray-500 mb-6 leading-relaxed">
+            <p className="text-sm text-gray-600 mb-6 leading-relaxed">
               Permanently delete your account and all associated data. This action cannot be reversed.
             </p>
             <button
@@ -323,9 +322,9 @@ export function AccountSettings() {
 
         {/* Sidebar */}
         <div className="space-y-6">
-          <div className="bg-amber-50 rounded-[40px] p-8 border border-amber-100">
+          <div className="bg-amber-50 rounded-[40px] p-8 border border-amber-200">
             <h4 className="text-lg font-black text-amber-900 mb-4">Security</h4>
-            <p className="text-sm text-amber-800/60 font-medium mb-8 leading-relaxed">Need to update your login credentials or recover access?</p>
+            <p className="text-sm text-amber-900/80 font-medium mb-8 leading-relaxed">Need to update your login credentials or recover access?</p>
             <Link to="/forgot-password" className="w-full py-4 bg-white text-amber-900 border border-amber-200 rounded-2xl font-bold flex items-center justify-between px-6 hover:bg-amber-100 transition-colors group">
               <span>Change Password</span>
               <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
@@ -334,8 +333,8 @@ export function AccountSettings() {
 
           <div className="bg-gray-900 rounded-[40px] p-8 text-white">
             <h4 className="text-lg font-black mb-4">Need Help?</h4>
-            <p className="text-sm text-white/50 font-medium mb-8">Our support team is available during business hours for account queries.</p>
-            <Link to="/contact" className="inline-flex items-center text-primary font-bold hover:underline">
+            <p className="text-sm text-gray-300 font-medium mb-8">Our support team is available during business hours for account queries.</p>
+            <Link to="/contact" className="inline-flex items-center text-amber-300 font-bold hover:underline">
               Contact Support Hub →
             </Link>
           </div>

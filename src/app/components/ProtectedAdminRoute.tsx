@@ -13,7 +13,7 @@ export const ProtectedAdminRoute: React.FC<{ children?: React.ReactNode }> = ({ 
   }, [loading, user, isAdmin, signOut]);
 
   if (loading) {
-    return <div className="min-h-screen flex items-center justify-center">Loading Admin...</div>;
+    return <div className="min-h-screen flex items-center justify-center bg-white text-gray-900 font-semibold">Loading Admin...</div>;
   }
 
   if (!user) {

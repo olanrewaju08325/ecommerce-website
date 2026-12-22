@@ -54,7 +54,7 @@ function DraggableHeader({ item, index, moveItem, removeItem, navigate }: Dragga
         <h3 className="text-lg font-bold text-gray-900 text-center line-clamp-2">{item.name}</h3>
         <button 
           onClick={(e) => { e.stopPropagation(); navigate(`/product/${item.id}`); }}
-          className="mt-4 px-4 py-2 bg-primary/5 text-primary text-xs font-bold rounded-full hover:bg-primary hover:text-white transition-all"
+          className="mt-4 px-4 py-2 bg-primary/10 text-primary text-xs font-bold rounded-full hover:bg-primary hover:text-primary-foreground transition-all"
         >
           View Details
         </button>
@@ -108,7 +108,7 @@ export function Comparison() {
         </div>
         <h2 className="text-2xl font-bold text-gray-900 mb-2">No items to compare</h2>
         <p className="text-gray-500 mb-8 max-w-xs text-center font-medium">Add products from their detail pages to compare them here side-by-side.</p>
-        <Link to="/shop" className="px-8 py-4 bg-primary text-white rounded-2xl font-bold shadow-xl shadow-primary/20 transition-all">
+        <Link to="/shop" className="px-8 py-4 bg-primary text-primary-foreground hover:bg-primary/90 rounded-2xl font-bold shadow-xl shadow-primary/20 transition-all">
           Explore Products
         </Link>
       </div>

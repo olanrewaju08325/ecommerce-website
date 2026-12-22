@@ -47,10 +47,10 @@ export function TrackOrder() {
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-4 py-20">
       <div className="w-full max-w-2xl bg-white rounded-[40px] shadow-2xl overflow-hidden border border-gray-100">
-        <div className="bg-primary p-8 text-white text-center">
-          <Package className="w-12 h-12 mx-auto mb-4 opacity-80" />
+        <div className="bg-primary p-8 text-primary-foreground text-center">
+          <Package className="w-12 h-12 mx-auto mb-4 opacity-90" />
           <h1 className="text-3xl font-black mb-2">Track Your Package</h1>
-          <p className="text-white/70 font-medium">Enter your Order ID to see real-time updates</p>
+          <p className="text-primary-foreground/90 font-medium">Enter your Order ID to see real-time updates</p>
         </div>
 
         <div className="p-8 lg:p-12">
