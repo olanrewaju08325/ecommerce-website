@@ -2,11 +2,13 @@ import { Link, Outlet, useLocation, Navigate } from 'react-router';
 import { ShoppingBag, Heart, Settings, LogOut, Coins } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useProfile } from '../context/ProfileContext';
+import { useSiteSettings } from '../context/SiteSettingsContext';
 import { safeImageSrc } from '../../lib/security';
 
 export function Account() {
   const { user, signOut } = useAuth();
   const { profile } = useProfile();
+  const settings = useSiteSettings();
   const location = useLocation();
 
   if (!user) {
@@ -51,30 +53,31 @@ export function Account() {
                 </div>
               </div>
 
-              {/* Points Quick Card */}
-              <div className="mt-5 mb-5 p-3.5 sm:p-4 bg-gray-50 dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 shrink-0 bg-primary/10 rounded-xl flex items-center justify-center text-primary dark:text-blue-300">
-                    <Coins className="w-5 h-5" aria-hidden="true" />
-                  </div>
-                  <div className="text-left leading-tight">
-                    <div className="text-[10px] font-extrabold text-gray-600 dark:text-gray-400 uppercase tracking-wider">
-                      Points
+              {settings.loyalty_enabled === 'true' && (
+                <div className="mt-5 mb-5 p-3.5 sm:p-4 bg-gray-50 dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 shrink-0 bg-primary/10 rounded-xl flex items-center justify-center text-primary dark:text-blue-300">
+                      <Coins className="w-5 h-5" aria-hidden="true" />
                     </div>
-                    <div className="text-sm font-black text-gray-900 dark:text-white">
-                      {profile?.loyalty_points || 0}
+                    <div className="text-left leading-tight">
+                      <div className="text-[10px] font-extrabold text-gray-600 dark:text-gray-400 uppercase tracking-wider">
+                        Points
+                      </div>
+                      <div className="text-sm font-black text-gray-900 dark:text-white tabular-nums">
+                        {profile?.loyalty_points || 0}
+                      </div>
                     </div>
                   </div>
+                  <Link
+                    to="/account/settings"
+                    className="text-xs font-bold text-primary dark:text-blue-400 hover:underline shrink-0"
+                  >
+                    Details
+                  </Link>
                 </div>
-                <Link
-                  to="/account/settings"
-                  className="text-xs font-bold text-primary dark:text-blue-400 hover:underline shrink-0"
-                >
-                  Details
-                </Link>
-              </div>
+              )}
 
-              <nav aria-label="Account sections" className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-1.5">
+              <nav aria-label="Account sections" className="mt-5 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-1.5">
                 {navItems.map((item) => {
                   const Icon = item.icon;
                   const isActive =

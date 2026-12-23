@@ -124,9 +124,11 @@ export function CheckoutModal({
   const shippingLocation = selectedZone ? selectedZone.name : 'Berger';
   const paymentMethodName = selectedPayment ? selectedPayment.name : 'Manual Bank Transfer';
 
+  const loyaltyEnabled = settings.loyalty_enabled === 'true';
   const redemptionRate = Number(settings.points_redemption_rate || 1);
-  const pointsValue = (profile?.loyalty_points || 0) * redemptionRate;
-  const finalTotal = Math.max(0, total - discountAmount + shippingFee - (usePoints ? pointsValue : 0));
+  const pointsValue = loyaltyEnabled ? (profile?.loyalty_points || 0) * redemptionRate : 0;
+  const effectiveUsePoints = loyaltyEnabled && usePoints;
+  const finalTotal = Math.max(0, total - discountAmount + shippingFee - (effectiveUsePoints ? pointsValue : 0));
 
   const copyText = (value: string, label: string) => {
     navigator.clipboard
@@ -192,7 +194,7 @@ export function CheckoutModal({
         total_amount: finalTotal,
         discount_code: discountCode,
         whatsapp_sent: true,
-        points_redeemed: usePoints ? profile?.loyalty_points || 0 : 0,
+        points_redeemed: effectiveUsePoints ? profile?.loyalty_points || 0 : 0,
         shipping_fee: shippingFee,
         shipping_zone_id: selectedZone?.id || null,
         shipping_location: shippingLocation,
@@ -222,7 +224,7 @@ export function CheckoutModal({
           subtotal: total,
           shippingFee: serverShipping,
           discountAmount,
-          pointsValue: usePoints ? pointsValue : 0,
+          pointsValue: effectiveUsePoints ? pointsValue : 0,
           totalAmount: serverTotal,
         },
         cartItems.map((item) => ({
@@ -514,7 +516,7 @@ export function CheckoutModal({
                           <span>-{formatNaira(discountAmount)}</span>
                         </div>
                       )}
-                      {usePoints && (
+                      {effectiveUsePoints && (
                         <div className="flex justify-between text-primary font-bold">
                           <span>Loyalty Points</span>
                           <span>-{formatNaira(pointsValue)}</span>
@@ -656,7 +658,7 @@ export function CheckoutModal({
                       </div>
                     )}
 
-                    {profile && profile.loyalty_points > 0 && (
+                    {loyaltyEnabled && profile && profile.loyalty_points > 0 && (
                       <button
                         type="button"
                         onClick={() => setUsePoints(!usePoints)}

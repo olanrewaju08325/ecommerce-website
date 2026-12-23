@@ -1050,4 +1050,744 @@ CREATE POLICY "admin_logs_admin_all" ON public.admin_activity_log
   FOR ALL USING (public.is_admin())
   WITH CHECK (public.is_admin());
 
+-- =====================================================================
+-- 17. FULL ADMIN SIDEBAR & FEATURED REVIEWS REPAIR SCRIPT (IDEMPOTENT)
+-- =====================================================================
+-- Ensures featured customer reviews reflect on the Home Page immediately
+-- and every Admin sidebar table supports full create/edit/delete operations.
+
+-- 17A. Guarantee admin check uses the active owner email
+CREATE OR REPLACE FUNCTION public.is_admin()
+RETURNS boolean AS $$
+BEGIN
+  RETURN LOWER(COALESCE(auth.jwt() ->> 'email', '')) IN (
+    LOWER('olanrewajuhamilot@gmail.com')
+  );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER STABLE SET search_path = public;
+
+-- 17B. Guarantee reviews moderation columns, indexes, and triggers exist
+ALTER TABLE public.reviews
+  ALTER COLUMN product_id DROP NOT NULL;
+
+ALTER TABLE public.reviews
+  ADD COLUMN IF NOT EXISTS customer_name text,
+  ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'pending',
+  ADD COLUMN IF NOT EXISTS show_on_home boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS reviewed_at timestamptz;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'reviews_status_check'
+  ) THEN
+    ALTER TABLE public.reviews
+      ADD CONSTRAINT reviews_status_check CHECK (status IN ('pending', 'approved', 'rejected'));
+  END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_reviews_moderation
+  ON public.reviews (status, show_on_home, reviewed_at DESC, created_at DESC);
+
+CREATE OR REPLACE FUNCTION public.protect_review_moderation()
+RETURNS trigger AS $$
+BEGIN
+  IF public.is_admin() THEN
+    IF NEW.status <> 'approved' THEN
+      NEW.show_on_home := false;
+    END IF;
+    IF TG_OP = 'UPDATE' AND (
+      NEW.status IS DISTINCT FROM OLD.status
+      OR NEW.show_on_home IS DISTINCT FROM OLD.show_on_home
+    ) THEN
+      NEW.reviewed_at := COALESCE(NEW.reviewed_at, now());
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  NEW.status := 'pending';
+  NEW.show_on_home := false;
+  NEW.reviewed_at := NULL;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SET search_path = public;
+
+DROP TRIGGER IF EXISTS trg_protect_review_moderation ON public.reviews;
+CREATE TRIGGER trg_protect_review_moderation
+  BEFORE INSERT OR UPDATE ON public.reviews
+  FOR EACH ROW EXECUTE PROCEDURE public.protect_review_moderation();
+
+ALTER TABLE public.reviews ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "reviews_public_read" ON public.reviews;
+DROP POLICY IF EXISTS "reviews_admin_all"   ON public.reviews;
+
+CREATE POLICY "reviews_public_read" ON public.reviews
+  FOR SELECT USING (
+    status = 'approved'
+    OR auth.uid() = customer_id
+    OR public.is_admin()
+  );
+
+CREATE POLICY "reviews_admin_all" ON public.reviews
+  FOR ALL USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+-- Ensure reviews broadcast realtime changes to the Landing Page & Testimonials page
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.reviews;
+EXCEPTION WHEN duplicate_object THEN
+  NULL;
+END $$;
+
+-- 17C. Ensure explicit WITH CHECK policies across all Admin sidebar tables
+DROP POLICY IF EXISTS "products_admin_all" ON public.products;
+CREATE POLICY "products_admin_all" ON public.products
+  FOR ALL USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "product_images_admin_all" ON public.product_images;
+CREATE POLICY "product_images_admin_all" ON public.product_images
+  FOR ALL USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "orders_admin_all" ON public.orders;
+CREATE POLICY "orders_admin_all" ON public.orders
+  FOR ALL USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "order_items_admin_all" ON public.order_items;
+CREATE POLICY "order_items_admin_all" ON public.order_items
+  FOR ALL USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "discounts_admin_all" ON public.discount_codes;
+CREATE POLICY "discounts_admin_all" ON public.discount_codes
+  FOR ALL USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "shipping_zones_admin_all" ON public.shipping_zones;
+CREATE POLICY "shipping_zones_admin_all" ON public.shipping_zones
+  FOR ALL USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "payment_methods_admin_all" ON public.payment_methods;
+CREATE POLICY "payment_methods_admin_all" ON public.payment_methods
+  FOR ALL USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "newsletter_admin_read" ON public.newsletter_subscribers;
+CREATE POLICY "newsletter_admin_read" ON public.newsletter_subscribers
+  FOR ALL USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "notifications_admin_all" ON public.notifications;
+CREATE POLICY "notifications_admin_all" ON public.notifications
+  FOR ALL USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+-- Reload PostgREST schema cache so new columns & relationships work immediately
 NOTIFY pgrst, 'reload schema';
+
+-- =====================================================================
+-- 18. PAUSE LOYALTY POINTS, ORDER INTEGRITY & VERIFIED REFUNDS SYSTEM
+-- =====================================================================
+-- Covers:
+--   18A. Pausing Loyalty Points safely in site_settings & create_order_secure
+--   18B. Order column protection trigger, stock-restore on cancel trigger,
+--        and cancel_order_secure() RPC
+--   18C. Anti-scam refund_requests table, double-refund prevention index,
+--        submit_refund_request_secure() RPC, & private return-evidence bucket
+--   18D. Optional admin helper auto_cancel_stale_unpaid_orders() RPC
+
+-- 18A. Pause Loyalty Points until relaunch (Feb/Mar next year)
+INSERT INTO public.site_settings (key, value)
+VALUES ('loyalty_enabled', 'false')
+ON CONFLICT (key) DO UPDATE SET value = 'false';
+
+CREATE OR REPLACE FUNCTION public.create_order_secure(
+  p_customer_id         UUID,
+  p_items               JSONB,
+  p_discount_code       TEXT DEFAULT NULL,
+  p_points_redeemed     INTEGER DEFAULT 0,
+  p_shipping_fee        NUMERIC DEFAULT 2000,
+  p_customer_name       TEXT DEFAULT NULL,
+  p_customer_phone      TEXT DEFAULT NULL,
+  p_delivery_address    TEXT DEFAULT NULL,
+  p_shipping_zone_id    UUID DEFAULT NULL,
+  p_shipping_location   TEXT DEFAULT NULL,
+  p_payment_method      TEXT DEFAULT NULL,
+  p_payment_reference   TEXT DEFAULT NULL,
+  p_payment_receipt_url TEXT DEFAULT NULL
+) RETURNS JSONB AS $$
+DECLARE
+  v_order_id           UUID;
+  v_item               RECORD;
+  v_unit_price         NUMERIC;
+  v_product_stock      INTEGER;
+  v_subtotal           NUMERIC := 0;
+  v_discount_val       NUMERIC := 0;
+  v_final_total        NUMERIC;
+  v_points_rate        NUMERIC := 1;
+  v_points_val         NUMERIC := 0;
+  v_dc                 RECORD;
+  v_earned_points      INTEGER := 0;
+  v_effective_redeemed INTEGER := 0;
+  v_user_points        INTEGER := 0;
+  v_loyalty_enabled    TEXT := 'false';
+  v_shipping           NUMERIC := GREATEST(COALESCE(p_shipping_fee, 0), 0);
+  v_zone_name          TEXT := p_shipping_location;
+BEGIN
+  IF auth.uid() IS NULL OR (auth.uid() <> p_customer_id AND NOT public.is_admin()) THEN
+    RAISE EXCEPTION 'Unauthorized order request.';
+  END IF;
+
+  IF COALESCE(p_points_redeemed, 0) < 0 THEN
+    RAISE EXCEPTION 'Invalid points amount.';
+  END IF;
+
+  IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) < 1 OR jsonb_array_length(p_items) > 100 THEN
+    RAISE EXCEPTION 'Order must contain between 1 and 100 line items.';
+  END IF;
+
+  IF LENGTH(COALESCE(p_customer_name, '')) > 150
+     OR LENGTH(COALESCE(p_customer_phone, '')) > 40
+     OR LENGTH(COALESCE(p_delivery_address, '')) > 500
+     OR LENGTH(COALESCE(p_payment_reference, '')) > 200
+     OR LENGTH(COALESCE(p_payment_receipt_url, '')) > 400 THEN
+    RAISE EXCEPTION 'One or more order fields exceed allowed length.';
+  END IF;
+
+  -- Restrict uploaded receipt path to the authenticated customer's folder
+  IF p_payment_receipt_url IS NOT NULL AND TRIM(p_payment_receipt_url) <> '' THEN
+    IF NOT (
+      p_payment_receipt_url LIKE (p_customer_id::text || '/%')
+      AND p_payment_receipt_url !~ '\.\.'
+    ) THEN
+      RAISE EXCEPTION 'Invalid receipt upload path.';
+    END IF;
+  END IF;
+
+  -- Authoritative shipping fee lookup when a shipping zone is selected
+  IF p_shipping_zone_id IS NOT NULL THEN
+    SELECT fee, name INTO v_shipping, v_zone_name
+    FROM shipping_zones
+    WHERE id = p_shipping_zone_id AND active = true;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Selected shipping location is no longer available.';
+    END IF;
+  END IF;
+
+  SELECT loyalty_points INTO v_user_points
+  FROM profiles WHERE id = p_customer_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Customer profile not found.';
+  END IF;
+
+  SELECT LOWER(TRIM(COALESCE(value, 'false')))
+  INTO v_loyalty_enabled
+  FROM site_settings
+  WHERE key = 'loyalty_enabled';
+
+  IF v_loyalty_enabled = 'true' AND COALESCE(p_points_redeemed, 0) > 0 THEN
+    IF COALESCE(v_user_points, 0) < p_points_redeemed THEN
+      RAISE EXCEPTION 'Insufficient loyalty points.';
+    END IF;
+    SELECT COALESCE(NULLIF(value, '')::numeric, 1) INTO v_points_rate
+    FROM site_settings WHERE key = 'points_redemption_rate';
+    v_effective_redeemed := p_points_redeemed;
+    v_points_val := v_effective_redeemed * COALESCE(v_points_rate, 1);
+  ELSE
+    -- Loyalty points paused: force zero redemption
+    v_effective_redeemed := 0;
+    v_points_val := 0;
+  END IF;
+
+  FOR v_item IN SELECT * FROM jsonb_to_recordset(p_items) AS x(id UUID, quantity INTEGER) LOOP
+    IF v_item.quantity IS NULL OR v_item.quantity <= 0 THEN
+      RAISE EXCEPTION 'Invalid item quantity.';
+    END IF;
+
+    SELECT
+      CASE
+        WHEN sale_price IS NOT NULL
+          AND sale_price < price
+          AND (
+            is_flash_sale = false
+            OR (
+              (flash_sale_starts_at IS NULL OR flash_sale_starts_at <= now())
+              AND (flash_sale_ends_at IS NULL OR flash_sale_ends_at > now())
+            )
+          )
+        THEN sale_price
+        ELSE price
+      END,
+      stock_quantity
+    INTO v_unit_price, v_product_stock
+    FROM products WHERE id = v_item.id FOR UPDATE;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Product % not found.', v_item.id;
+    END IF;
+    IF v_product_stock < v_item.quantity THEN
+      RAISE EXCEPTION 'Insufficient stock for product %.', v_item.id;
+    END IF;
+
+    v_subtotal := v_subtotal + (v_unit_price * v_item.quantity);
+
+    UPDATE products
+    SET
+      stock_quantity = stock_quantity - v_item.quantity,
+      in_stock = (stock_quantity - v_item.quantity) > 0
+    WHERE id = v_item.id;
+  END LOOP;
+
+  IF p_discount_code IS NOT NULL AND TRIM(p_discount_code) <> '' THEN
+    SELECT * INTO v_dc FROM discount_codes
+    WHERE code = UPPER(TRIM(p_discount_code))
+      AND active = true
+      AND (expires_at IS NULL OR expires_at > now())
+      AND (max_uses IS NULL OR uses_count < max_uses)
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Discount code is invalid, expired, or maxed out.';
+    END IF;
+    IF v_subtotal < COALESCE(v_dc.min_order, 0) THEN
+      RAISE EXCEPTION 'Minimum order amount not met for this discount code.';
+    END IF;
+
+    IF v_dc.type = 'percentage' THEN
+      v_discount_val := v_subtotal * (v_dc.value / 100);
+    ELSE
+      v_discount_val := v_dc.value;
+    END IF;
+
+    UPDATE discount_codes SET uses_count = uses_count + 1 WHERE id = v_dc.id;
+  END IF;
+
+  v_final_total := GREATEST(v_subtotal - v_discount_val - v_points_val + v_shipping, 0);
+
+  INSERT INTO orders (
+    customer_id, status, total_amount, discount_code,
+    points_redeemed, shipping_fee, customer_name, customer_phone,
+    delivery_address, shipping_location, payment_method, payment_reference,
+    payment_receipt_url, payment_status, whatsapp_sent
+  )
+  VALUES (
+    p_customer_id, 'pending', v_final_total, NULLIF(UPPER(TRIM(p_discount_code)), ''),
+    v_effective_redeemed, v_shipping, TRIM(p_customer_name), TRIM(p_customer_phone),
+    TRIM(p_delivery_address), v_zone_name, COALESCE(NULLIF(TRIM(p_payment_method), ''), 'Manual Bank Transfer'),
+    NULLIF(TRIM(p_payment_reference), ''), NULLIF(TRIM(p_payment_receipt_url), ''),
+    'pending_verification', true
+  )
+  RETURNING id INTO v_order_id;
+
+  FOR v_item IN SELECT * FROM jsonb_to_recordset(p_items) AS x(id UUID, quantity INTEGER) LOOP
+    INSERT INTO order_items (order_id, product_id, quantity, unit_price)
+    SELECT
+      v_order_id, id, v_item.quantity,
+      CASE
+        WHEN sale_price IS NOT NULL
+          AND sale_price < price
+          AND (
+            is_flash_sale = false
+            OR (
+              (flash_sale_starts_at IS NULL OR flash_sale_starts_at <= now())
+              AND (flash_sale_ends_at IS NULL OR flash_sale_ends_at > now())
+            )
+          )
+        THEN sale_price
+        ELSE price
+      END
+    FROM products WHERE id = v_item.id;
+  END LOOP;
+
+  -- Only deduct/credit loyalty points when loyalty_enabled = 'true'
+  IF v_loyalty_enabled = 'true' THEN
+    IF v_effective_redeemed > 0 THEN
+      INSERT INTO loyalty_transactions (user_id, order_id, type, points, description)
+      VALUES (p_customer_id, v_order_id, 'redeemed', -v_effective_redeemed, 'Redeemed on Order #' || left(v_order_id::text, 8));
+
+      PERFORM set_config('app.allow_points_update', 'true', true);
+      UPDATE profiles
+      SET loyalty_points = GREATEST(COALESCE(loyalty_points, 0) - v_effective_redeemed, 0)
+      WHERE id = p_customer_id;
+    END IF;
+    v_earned_points := 0;
+  ELSE
+    v_earned_points := 0;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'order_id', v_order_id,
+    'total_amount', v_final_total,
+    'shipping_fee', v_shipping,
+    'shipping_location', v_zone_name,
+    'earned_points', v_earned_points
+  );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+REVOKE ALL ON FUNCTION public.create_order_secure(UUID, JSONB, TEXT, INTEGER, NUMERIC, TEXT, TEXT, TEXT, UUID, TEXT, TEXT, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.create_order_secure(UUID, JSONB, TEXT, INTEGER, NUMERIC, TEXT, TEXT, TEXT, UUID, TEXT, TEXT, TEXT, TEXT) TO authenticated;
+
+-- 18B. Order Column Integrity Trigger, Stock Restore on Cancel Trigger, & cancel_order_secure()
+CREATE OR REPLACE FUNCTION public.protect_order_integrity()
+RETURNS trigger AS $$
+BEGIN
+  IF public.is_admin()
+     OR current_user IN ('postgres', 'supabase_admin', 'service_role')
+     OR COALESCE(current_setting('app.allow_order_mutation', true), '') = 'true' THEN
+    RETURN NEW;
+  END IF;
+
+  -- Non-admins may only move their own pending order to cancelled
+  IF NEW.customer_id IS DISTINCT FROM OLD.customer_id
+     OR NEW.total_amount IS DISTINCT FROM OLD.total_amount
+     OR NEW.discount_code IS DISTINCT FROM OLD.discount_code
+     OR NEW.points_redeemed IS DISTINCT FROM OLD.points_redeemed
+     OR NEW.shipping_fee IS DISTINCT FROM OLD.shipping_fee
+     OR NEW.shipping_location IS DISTINCT FROM OLD.shipping_location
+     OR NEW.payment_method IS DISTINCT FROM OLD.payment_method
+     OR NEW.payment_reference IS DISTINCT FROM OLD.payment_reference
+     OR NEW.payment_receipt_url IS DISTINCT FROM OLD.payment_receipt_url
+     OR NEW.payment_status IS DISTINCT FROM OLD.payment_status
+     OR NEW.admin_note IS DISTINCT FROM OLD.admin_note THEN
+    RAISE EXCEPTION 'Protected order fields cannot be modified.';
+  END IF;
+
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    IF NOT (OLD.status = 'pending' AND NEW.status = 'cancelled') THEN
+      RAISE EXCEPTION 'Only pending orders can be cancelled.';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SET search_path = public;
+
+DROP TRIGGER IF EXISTS trg_protect_order_integrity ON public.orders;
+CREATE TRIGGER trg_protect_order_integrity
+  BEFORE UPDATE ON public.orders
+  FOR EACH ROW EXECUTE PROCEDURE public.protect_order_integrity();
+
+CREATE OR REPLACE FUNCTION public.restore_order_stock_on_cancel()
+RETURNS trigger AS $$
+BEGIN
+  IF OLD.status IS DISTINCT FROM 'cancelled' AND NEW.status = 'cancelled' THEN
+    UPDATE public.products p
+    SET
+      stock_quantity = COALESCE(p.stock_quantity, 0) + agg.qty,
+      in_stock = true
+    FROM (
+      SELECT product_id, SUM(quantity)::integer AS qty
+      FROM public.order_items
+      WHERE order_id = NEW.id AND product_id IS NOT NULL
+      GROUP BY product_id
+    ) agg
+    WHERE p.id = agg.product_id;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+DROP TRIGGER IF EXISTS trg_restore_order_stock_on_cancel ON public.orders;
+CREATE TRIGGER trg_restore_order_stock_on_cancel
+  AFTER UPDATE ON public.orders
+  FOR EACH ROW EXECUTE PROCEDURE public.restore_order_stock_on_cancel();
+
+DROP POLICY IF EXISTS "orders_customer_update" ON public.orders;
+CREATE POLICY "orders_customer_update" ON public.orders
+  FOR UPDATE
+  USING (auth.uid() = customer_id AND status = 'pending')
+  WITH CHECK (auth.uid() = customer_id AND status = 'cancelled');
+
+DROP FUNCTION IF EXISTS public.cancel_order_secure(uuid);
+CREATE OR REPLACE FUNCTION public.cancel_order_secure(p_order_id uuid)
+RETURNS jsonb AS $$
+DECLARE
+  v_order public.orders%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Please sign in to cancel an order.';
+  END IF;
+
+  SELECT * INTO v_order
+  FROM public.orders
+  WHERE id = p_order_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Order not found.';
+  END IF;
+
+  IF v_order.customer_id <> auth.uid() AND NOT public.is_admin() THEN
+    RAISE EXCEPTION 'You are not allowed to cancel this order.';
+  END IF;
+
+  IF v_order.status = 'cancelled' THEN
+    RETURN jsonb_build_object('order_id', p_order_id, 'status', 'cancelled');
+  END IF;
+
+  IF NOT public.is_admin() AND v_order.status <> 'pending' THEN
+    RAISE EXCEPTION 'Only pending orders can be cancelled directly. Please contact support for shipped or delivered orders.';
+  END IF;
+
+  PERFORM set_config('app.allow_order_mutation', 'true', true);
+  UPDATE public.orders
+  SET status = 'cancelled'
+  WHERE id = p_order_id;
+
+  RETURN jsonb_build_object('order_id', p_order_id, 'status', 'cancelled');
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+REVOKE ALL ON FUNCTION public.cancel_order_secure(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.cancel_order_secure(uuid) TO authenticated;
+
+-- 18C. Verified Refund & Return Requests System (Anti-Scam & Double-Refund Lock)
+CREATE TABLE IF NOT EXISTS public.refund_requests (
+  id                    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id              uuid NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
+  customer_id           uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  reason_type           text NOT NULL CHECK (reason_type IN ('damaged', 'wrong_item', 'missing_item', 'cancelled_paid', 'change_of_mind', 'other')),
+  resolution_preference text NOT NULL DEFAULT 'refund' CHECK (resolution_preference IN ('refund', 'exchange')),
+  details               text NOT NULL CHECK (char_length(trim(details)) >= 5),
+  evidence_url          text,
+  bank_name             text,
+  account_number        text,
+  account_name          text,
+  requested_amount      numeric NOT NULL DEFAULT 0 CHECK (requested_amount >= 0),
+  approved_amount       numeric CHECK (approved_amount IS NULL OR approved_amount >= 0),
+  refund_reference      text,
+  admin_note            text,
+  status                text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'under_review', 'approved', 'rejected', 'refunded')),
+  reviewed_at           timestamptz,
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  updated_at            timestamptz NOT NULL DEFAULT now()
+);
+
+-- Prevents duplicate or double-refund claims on the same order
+CREATE UNIQUE INDEX IF NOT EXISTS idx_refund_requests_one_active_per_order
+  ON public.refund_requests (order_id)
+  WHERE status IN ('pending', 'under_review', 'approved', 'refunded');
+
+CREATE INDEX IF NOT EXISTS idx_refund_requests_customer_created
+  ON public.refund_requests (customer_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_refund_requests_status_created
+  ON public.refund_requests (status, created_at DESC);
+
+CREATE OR REPLACE FUNCTION public.protect_refund_request_integrity()
+RETURNS trigger AS $$
+BEGIN
+  IF NEW.approved_amount IS NOT NULL AND NEW.approved_amount > NEW.requested_amount THEN
+    RAISE EXCEPTION 'Approved refund amount cannot exceed the verified order total (%).', NEW.requested_amount;
+  END IF;
+  NEW.updated_at := now();
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SET search_path = public;
+
+DROP TRIGGER IF EXISTS trg_protect_refund_request_integrity ON public.refund_requests;
+CREATE TRIGGER trg_protect_refund_request_integrity
+  BEFORE INSERT OR UPDATE ON public.refund_requests
+  FOR EACH ROW EXECUTE PROCEDURE public.protect_refund_request_integrity();
+
+ALTER TABLE public.refund_requests ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "refund_requests_self_read" ON public.refund_requests;
+DROP POLICY IF EXISTS "refund_requests_admin_all" ON public.refund_requests;
+
+CREATE POLICY "refund_requests_self_read" ON public.refund_requests
+  FOR SELECT USING (auth.uid() = customer_id);
+
+CREATE POLICY "refund_requests_admin_all" ON public.refund_requests
+  FOR ALL USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+DROP FUNCTION IF EXISTS public.submit_refund_request_secure(uuid, text, text, text, text, text, text, text);
+CREATE OR REPLACE FUNCTION public.submit_refund_request_secure(
+  p_order_id              uuid,
+  p_reason_type           text,
+  p_resolution_preference text DEFAULT 'refund',
+  p_details               text DEFAULT '',
+  p_evidence_url          text DEFAULT NULL,
+  p_bank_name             text DEFAULT NULL,
+  p_account_number        text DEFAULT NULL,
+  p_account_name          text DEFAULT NULL
+) RETURNS public.refund_requests AS $$
+DECLARE
+  v_order public.orders%ROWTYPE;
+  v_row   public.refund_requests%ROWTYPE;
+  v_clean_acct text;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Please sign in to submit a return or refund request.';
+  END IF;
+
+  IF p_reason_type NOT IN ('damaged', 'wrong_item', 'missing_item', 'cancelled_paid', 'change_of_mind', 'other') THEN
+    RAISE EXCEPTION 'Invalid return or refund reason.';
+  END IF;
+
+  IF p_resolution_preference NOT IN ('refund', 'exchange') THEN
+    RAISE EXCEPTION 'Invalid resolution preference.';
+  END IF;
+
+  IF LENGTH(TRIM(COALESCE(p_details, ''))) < 5 OR LENGTH(TRIM(COALESCE(p_details, ''))) > 2000 THEN
+    RAISE EXCEPTION 'Please provide a clear description (between 5 and 2000 characters).';
+  END IF;
+
+  SELECT * INTO v_order
+  FROM public.orders
+  WHERE id = p_order_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Order not found.';
+  END IF;
+
+  IF v_order.customer_id <> auth.uid() AND NOT public.is_admin() THEN
+    RAISE EXCEPTION 'You can only request a refund for your own orders.';
+  END IF;
+
+  IF COALESCE(v_order.payment_status, '') <> 'confirmed' THEN
+    RAISE EXCEPTION 'Only orders with confirmed payments are eligible for a refund or return request.';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.refund_requests
+    WHERE order_id = p_order_id
+      AND status IN ('pending', 'under_review', 'approved', 'refunded')
+  ) THEN
+    RAISE EXCEPTION 'A return or refund request is already open or completed for this order.';
+  END IF;
+
+  IF p_evidence_url IS NOT NULL AND TRIM(p_evidence_url) <> '' THEN
+    IF NOT (
+      p_evidence_url LIKE (v_order.customer_id::text || '/%')
+      AND p_evidence_url !~ '\.\.'
+      AND LENGTH(p_evidence_url) <= 400
+    ) THEN
+      RAISE EXCEPTION 'Invalid evidence image upload path.';
+    END IF;
+  END IF;
+
+  v_clean_acct := REGEXP_REPLACE(TRIM(COALESCE(p_account_number, '')), '\s+', '', 'g');
+  IF p_resolution_preference = 'refund' THEN
+    IF TRIM(COALESCE(p_bank_name, '')) = ''
+       OR TRIM(COALESCE(p_account_name, '')) = ''
+       OR v_clean_acct !~ '^[0-9]{8,16}$' THEN
+      RAISE EXCEPTION 'Please provide your bank name, account holder name, and valid account number.';
+    END IF;
+  END IF;
+
+  INSERT INTO public.refund_requests (
+    order_id,
+    customer_id,
+    reason_type,
+    resolution_preference,
+    details,
+    evidence_url,
+    bank_name,
+    account_number,
+    account_name,
+    requested_amount,
+    status
+  )
+  VALUES (
+    p_order_id,
+    v_order.customer_id,
+    p_reason_type,
+    p_resolution_preference,
+    TRIM(p_details),
+    NULLIF(TRIM(p_evidence_url), ''),
+    NULLIF(TRIM(p_bank_name), ''),
+    NULLIF(v_clean_acct, ''),
+    NULLIF(TRIM(p_account_name), ''),
+    GREATEST(COALESCE(v_order.total_amount, 0), 0),
+    'pending'
+  )
+  RETURNING * INTO v_row;
+
+  RETURN v_row;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+REVOKE ALL ON FUNCTION public.submit_refund_request_secure(uuid, text, text, text, text, text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.submit_refund_request_secure(uuid, text, text, text, text, text, text, text) TO authenticated;
+
+-- Private storage bucket for customer damage/return evidence photos
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'return-evidence',
+  'return-evidence',
+  false,
+  5242880,
+  ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'application/pdf']
+)
+ON CONFLICT (id) DO UPDATE SET
+  public = false,
+  file_size_limit = 5242880,
+  allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'application/pdf'];
+
+DROP POLICY IF EXISTS "return_evidence_owner_upload" ON storage.objects;
+DROP POLICY IF EXISTS "return_evidence_owner_read"   ON storage.objects;
+DROP POLICY IF EXISTS "return_evidence_admin_all"    ON storage.objects;
+
+CREATE POLICY "return_evidence_owner_upload" ON storage.objects
+  FOR INSERT WITH CHECK (
+    bucket_id = 'return-evidence'
+    AND auth.role() = 'authenticated'
+    AND (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+CREATE POLICY "return_evidence_owner_read" ON storage.objects
+  FOR SELECT USING (
+    bucket_id = 'return-evidence'
+    AND auth.role() = 'authenticated'
+    AND (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+CREATE POLICY "return_evidence_admin_all" ON storage.objects
+  FOR ALL USING (
+    bucket_id = 'return-evidence'
+    AND public.is_admin()
+  );
+
+-- 18D. Optional Admin Helper: Expire Unpaid Pending Orders Older Than N Hours
+DROP FUNCTION IF EXISTS public.auto_cancel_stale_unpaid_orders(integer);
+CREATE OR REPLACE FUNCTION public.auto_cancel_stale_unpaid_orders(p_hours integer DEFAULT 24)
+RETURNS integer AS $$
+DECLARE
+  v_count integer := 0;
+BEGIN
+  IF NOT public.is_admin() AND current_user NOT IN ('postgres', 'supabase_admin', 'service_role') THEN
+    RAISE EXCEPTION 'Only store admins can run unpaid order cleanup.';
+  END IF;
+
+  PERFORM set_config('app.allow_order_mutation', 'true', true);
+  WITH cancelled AS (
+    UPDATE public.orders
+    SET
+      status = 'cancelled',
+      admin_note = COALESCE(admin_note || ' | ', '') || 'Auto-cancelled after ' || GREATEST(COALESCE(p_hours, 24), 1) || 'h without confirmed payment'
+    WHERE status = 'pending'
+      AND COALESCE(payment_status, 'pending_verification') <> 'confirmed'
+      AND created_at < now() - make_interval(hours => GREATEST(COALESCE(p_hours, 24), 1))
+    RETURNING id
+  )
+  SELECT COUNT(*) INTO v_count FROM cancelled;
+
+  RETURN v_count;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+REVOKE ALL ON FUNCTION public.auto_cancel_stale_unpaid_orders(integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.auto_cancel_stale_unpaid_orders(integer) TO authenticated;
+
+-- Reload PostgREST schema cache so new refund_requests table & RPCs are live immediately
+NOTIFY pgrst, 'reload schema';
+
+

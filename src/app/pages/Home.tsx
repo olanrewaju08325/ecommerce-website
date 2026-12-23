@@ -102,14 +102,22 @@ export function Home() {
     const loadFeaturedTestimonials = () => {
       fetchApprovedTestimonials({ featuredOnly: true, limit: 6 })
         .then((rows) => setFeaturedTestimonials(rows))
-        .catch(() => {
-          // Gracefully fall back to settings.testimonials_json before Section 14 SQL is run
+        .catch((err) => {
+          console.warn('Could not load featured testimonials from reviews table:', err?.message || err);
           setFeaturedTestimonials([]);
         });
     };
 
     loadFeatured();
     loadFeaturedTestimonials();
+
+    const handleVisibilityRefresh = () => {
+      if (document.visibilityState === 'visible') {
+        loadFeaturedTestimonials();
+      }
+    };
+    window.addEventListener('focus', loadFeaturedTestimonials);
+    document.addEventListener('visibilitychange', handleVisibilityRefresh);
 
     const productsChannel = supabase
       .channel('home-products-realtime')
@@ -130,6 +138,8 @@ export function Home() {
     }
 
     return () => {
+      window.removeEventListener('focus', loadFeaturedTestimonials);
+      document.removeEventListener('visibilitychange', handleVisibilityRefresh);
       supabase.removeChannel(productsChannel);
       ScrollTrigger.getAll().forEach((t) => t.kill());
     };
@@ -392,7 +402,15 @@ export function Home() {
                 {settings.testimonials_title || 'Customer Feedback'}
               </h2>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
+            <div
+              className={`grid grid-cols-1 gap-6 sm:gap-8 ${
+                testimonials.length === 1
+                  ? 'max-w-xl mx-auto'
+                  : testimonials.length === 2
+                  ? 'md:grid-cols-2 max-w-4xl mx-auto'
+                  : 'md:grid-cols-3'
+              }`}
+            >
               {testimonials.map((t, i) => (
                 <div
                   key={`${t.name}-${i}`}

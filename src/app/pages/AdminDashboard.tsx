@@ -21,6 +21,7 @@ import {
   AlertTriangle,
   ExternalLink,
   FolderOpen,
+  RotateCcw,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -55,8 +56,12 @@ import {
   deleteReview,
   fetchAdminLogs,
   logAdminAction,
+  fetchAllRefundRequests,
+  updateRefundRequest,
   type ReviewRecord,
   type ReviewStatus,
+  type RefundRequestRecord,
+  type RefundStatus,
 } from '../../lib/api';
 import { Product } from '../data/products';
 import { toast } from 'sonner';
@@ -91,6 +96,7 @@ import {
   AdminBrandingPanel,
   AdminReviewsPanel,
 } from '../components/admin/AdminCatalogSupportPanels';
+import { AdminRefundsPanel } from '../components/admin/AdminRefundsPanel';
 
 export function AdminDashboard() {
   const { user, signOut } = useAuth();
@@ -106,6 +112,7 @@ export function AdminDashboard() {
   const [categories, setCategories] = useState<any[]>([]);
   const [customers, setCustomers] = useState<any[]>([]);
   const [reviews, setReviews] = useState<ReviewRecord[]>([]);
+  const [refundRequests, setRefundRequests] = useState<RefundRequestRecord[]>([]);
   const [adminLogs, setAdminLogs] = useState<any[]>([]);
 
   const [loading, setLoading] = useState(true);
@@ -162,6 +169,7 @@ export function AdminDashboard() {
         profilesRes,
         reviewsRes,
         logsRes,
+        refundsRes,
       ] = await Promise.allSettled([
         fetchProducts({ limit: 200 }),
         fetchAllOrders(),
@@ -174,6 +182,7 @@ export function AdminDashboard() {
         supabase.from('profiles').select('*').order('created_at', { ascending: false }),
         fetchAllReviews(),
         fetchAdminLogs(),
+        fetchAllRefundRequests(),
       ]);
 
       if (prodRes.status === 'fulfilled') setProducts(prodRes.value.data || []);
@@ -209,6 +218,12 @@ export function AdminDashboard() {
       else errors.push(`Reviews: ${reviewsRes.reason?.message || 'Failed to load'}`);
 
       if (logsRes.status === 'fulfilled') setAdminLogs(logsRes.value || []);
+
+      if (refundsRes.status === 'fulfilled') {
+        setRefundRequests(refundsRes.value || []);
+      } else {
+        setRefundRequests([]);
+      }
 
       const revRows = revRes.status === 'fulfilled' ? revRes.value || [] : [];
       if (revRes.status === 'rejected') {
@@ -574,18 +589,57 @@ export function AdminDashboard() {
             : r
         )
       );
+      await logAdminAction(
+        updates.show_on_home
+          ? 'Featured customer review on Home Page'
+          : updates.status === 'approved'
+          ? 'Approved customer review'
+          : 'Updated customer review visibility',
+        'reviews',
+        id
+      ).catch(() => {});
       toast.success(successMessage);
     } catch (err: any) {
-      toast.error(err?.message || 'Could not update review status.');
+      toast.error(err?.message || 'Could not update review status. Make sure the latest Supabase SQL is applied.');
     } finally {
       setModeratingReviewId(null);
+    }
+  };
+
+  const handleUpdateRefund = async (
+    id: string,
+    updates: {
+      status?: RefundStatus;
+      approved_amount?: number | null;
+      refund_reference?: string | null;
+      admin_note?: string | null;
+    }
+  ) => {
+    try {
+      const updated = await updateRefundRequest(id, updates);
+      setRefundRequests((prev) =>
+        prev.map((r) => (r.id === id ? { ...r, ...updated } : r))
+      );
+      await logAdminAction(
+        `Updated refund request #${id.slice(0, 8).toUpperCase()} (${updates.status || 'updated'})`,
+        'refund_requests',
+        id
+      ).catch(() => {});
+      toast.success('Refund request updated!');
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not update refund request. Make sure Section 18 SQL is applied.');
+      throw err;
     }
   };
 
   const pendingOrdersCount = orders.filter((o) => o.status === 'pending').length;
   const unreadMessagesCount = messages.filter((m) => !m.is_read).length;
   const pendingReviewsCount = reviews.filter((r) => (r.status || 'pending') === 'pending').length;
-  const totalAlertsCount = pendingOrdersCount + unreadMessagesCount + pendingReviewsCount;
+  const pendingRefundsCount = refundRequests.filter(
+    (r) => r.status === 'pending' || r.status === 'under_review'
+  ).length;
+  const totalAlertsCount =
+    pendingOrdersCount + unreadMessagesCount + pendingReviewsCount + pendingRefundsCount;
 
   const navGroups: Array<{
     title: string;
@@ -596,6 +650,7 @@ export function AdminDashboard() {
       items: [
         { id: 'dashboard', label: 'Store Overview', icon: LayoutDashboard },
         { id: 'orders', label: 'Orders', icon: ShoppingBag, badge: pendingOrdersCount },
+        { id: 'refunds', label: 'Refunds & Returns', icon: RotateCcw, badge: pendingRefundsCount },
         { id: 'messages', label: 'Customer Messages', icon: MessageSquare, badge: unreadMessagesCount },
         { id: 'reviews', label: 'Reviews & Testimonials', icon: Star, badge: pendingReviewsCount },
       ],
@@ -655,6 +710,7 @@ export function AdminDashboard() {
             subscribers={subscribers}
             customers={customers}
             reviews={reviews}
+            refundRequests={refundRequests}
             revenueData={revenueData}
             adminLogs={adminLogs}
             onNavigate={(view) => {
@@ -674,6 +730,15 @@ export function AdminDashboard() {
             onSaveAdminNote={handleSaveOrderNote}
             onViewReceipt={handleViewReceipt}
             onExportCsv={handleExportOrdersCsv}
+          />
+        );
+
+      case 'refunds':
+        return (
+          <AdminRefundsPanel
+            refundRequests={refundRequests}
+            onRefresh={loadData}
+            onUpdateRefund={handleUpdateRefund}
           />
         );
 
@@ -729,14 +794,26 @@ export function AdminDashboard() {
           <AdminCategoriesPanel
             categories={categories}
             onCreateCategory={async (data) => {
-              await createCategory(data);
-              toast.success('Category added!');
-              await loadData();
+              try {
+                await createCategory(data);
+                await logAdminAction(`Created category: ${data.name}`, 'categories').catch(() => {});
+                toast.success('Category added!');
+                await loadData();
+              } catch (err: any) {
+                toast.error(err?.message || 'Could not create category.');
+                throw err;
+              }
             }}
             onUpdateCategory={async (id, data) => {
-              await updateCategory(id, data);
-              toast.success('Category updated!');
-              await loadData();
+              try {
+                await updateCategory(id, data);
+                await logAdminAction(`Updated category: ${data.name}`, 'categories', id).catch(() => {});
+                toast.success('Category updated!');
+                await loadData();
+              } catch (err: any) {
+                toast.error(err?.message || 'Could not update category.');
+                throw err;
+              }
             }}
             onRequestDelete={setPendingDelete}
           />
@@ -764,16 +841,31 @@ export function AdminDashboard() {
               )
             }
             onCreateDiscount={async (data) => {
-              await createDiscountCode(data);
-              toast.success('Promo code created!');
-              await loadData();
+              try {
+                await createDiscountCode(data);
+                await logAdminAction(`Created promo code: ${data.code}`, 'discount_codes').catch(() => {});
+                toast.success('Promo code created!');
+                await loadData();
+              } catch (err: any) {
+                toast.error(err?.message || 'Could not create promo code.');
+                throw err;
+              }
             }}
             onToggleDiscount={async (id, nextActive) => {
-              await toggleDiscountCode(id, nextActive);
-              setDiscounts((prev) =>
-                prev.map((d) => (d.id === id ? { ...d, active: nextActive } : d))
-              );
-              toast.success(nextActive ? 'Promo code turned on' : 'Promo code turned off');
+              try {
+                await toggleDiscountCode(id, nextActive);
+                setDiscounts((prev) =>
+                  prev.map((d) => (d.id === id ? { ...d, active: nextActive } : d))
+                );
+                await logAdminAction(
+                  `${nextActive ? 'Enabled' : 'Disabled'} promo code`,
+                  'discount_codes',
+                  id
+                ).catch(() => {});
+                toast.success(nextActive ? 'Promo code turned on' : 'Promo code turned off');
+              } catch (err: any) {
+                toast.error(err?.message || 'Could not update promo code.');
+              }
             }}
             onRequestDelete={setPendingDelete}
           />
@@ -787,18 +879,26 @@ export function AdminDashboard() {
           <AdminMessagesPanel
             messages={messages}
             onToggleRead={async (id, nextRead) => {
-              await markContactMessageRead(id, nextRead);
-              setMessages((prev) =>
-                prev.map((m) => (m.id === id ? { ...m, is_read: nextRead } : m))
-              );
-              toast.success(nextRead ? 'Marked as read' : 'Marked as unread');
+              try {
+                await markContactMessageRead(id, nextRead);
+                setMessages((prev) =>
+                  prev.map((m) => (m.id === id ? { ...m, is_read: nextRead } : m))
+                );
+                toast.success(nextRead ? 'Marked as read' : 'Marked as unread');
+              } catch (err: any) {
+                toast.error(err?.message || 'Could not update message status.');
+              }
             }}
             onSaveNote={async (id, note) => {
-              await updateContactMessageNote(id, note);
-              setMessages((prev) =>
-                prev.map((m) => (m.id === id ? { ...m, admin_reply_note: note.trim() || null } : m))
-              );
-              toast.success('Reply note saved!');
+              try {
+                await updateContactMessageNote(id, note);
+                setMessages((prev) =>
+                  prev.map((m) => (m.id === id ? { ...m, admin_reply_note: note.trim() || null } : m))
+                );
+                toast.success('Reply note saved!');
+              } catch (err: any) {
+                toast.error(err?.message || 'Could not save reply note.');
+              }
             }}
             onRequestDelete={setPendingDelete}
           />
@@ -1071,6 +1171,22 @@ export function AdminDashboard() {
                           {unreadMessagesCount} Unread Message{unreadMessagesCount === 1 ? '' : 's'}
                         </div>
                         <div className="text-slate-500 dark:text-slate-400">Customer questions</div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveView('refunds');
+                        setNotificationsOpen(false);
+                      }}
+                      className="w-full text-left flex items-center gap-3 p-2 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      <RotateCcw className="w-4 h-4 text-rose-600 shrink-0" aria-hidden="true" />
+                      <div className="text-xs">
+                        <div className="font-semibold text-slate-900 dark:text-white tabular-nums">
+                          {pendingRefundsCount} Refund Request{pendingRefundsCount === 1 ? '' : 's'}
+                        </div>
+                        <div className="text-slate-500 dark:text-slate-400">Verify &amp; process refunds</div>
                       </div>
                     </button>
                     <button

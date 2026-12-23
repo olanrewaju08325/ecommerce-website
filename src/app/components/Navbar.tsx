@@ -237,10 +237,9 @@ export function Navbar() {
                         <div className="text-[10px] font-bold text-gray-600 dark:text-gray-400 uppercase tracking-widest mb-0.5">Account</div>
                         <div className="flex items-center gap-1.5">
                           <span className="text-xs font-black text-gray-900 dark:text-white">{user.user_metadata?.full_name?.split(' ')[0] || 'Member'}</span>
-                          {profile && profile.loyalty_points > 0 && (
-                            <span className="bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-lg text-[10px] font-black flex items-center gap-0.5 border border-amber-300">
-                               <div className="w-1 h-1 bg-amber-700 rounded-full"></div>
-                               {profile.loyalty_points}pts
+                          {settings.loyalty_enabled === 'true' && profile && profile.loyalty_points > 0 && (
+                            <span className="bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-lg text-[10px] font-black border border-amber-300">
+                              {profile.loyalty_points}pts
                             </span>
                           )}
                         </div>

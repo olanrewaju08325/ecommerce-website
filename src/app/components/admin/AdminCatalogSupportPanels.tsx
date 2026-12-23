@@ -559,7 +559,7 @@ export function AdminCustomersPanel({ customers, orders }: { customers: any[]; o
           Registered Customers
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
-          View customer contact details, order history, and loyalty points ({customers.length} accounts)
+          View customer contact details, order history, and total spend ({customers.length} accounts)
         </p>
       </div>
 
@@ -600,15 +600,15 @@ export function AdminCustomersPanel({ customers, orders }: { customers: any[]; o
                         <p className="text-xs text-slate-600 dark:text-slate-300 truncate">{cust.email || '—'}</p>
                       </div>
                     </div>
-                    <span className="px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-xs font-semibold text-amber-900 dark:text-amber-200 tabular-nums shrink-0">
-                      {cust.loyalty_points || 0} pts
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 tabular-nums shrink-0">
+                      {formatNaira(stats.totalSpent)}
                     </span>
                   </div>
                   <div className="text-xs text-slate-600 dark:text-slate-400 space-y-0.5 pt-1 border-t border-slate-100 dark:border-slate-800">
                     <p>Phone: {cust.phone || 'Not added'}</p>
                     {cust.address && <p>Address: {cust.address}</p>}
                     <p className="tabular-nums font-medium text-slate-800 dark:text-slate-200">
-                      {stats.count} order{stats.count === 1 ? '' : 's'} &middot; Total spent: {formatNaira(stats.totalSpent)}
+                      {stats.count} order{stats.count === 1 ? '' : 's'} &middot; Joined {safeFormatDate(cust.created_at, 'MMM dd, yyyy')}
                     </p>
                   </div>
                 </div>
@@ -623,7 +623,6 @@ export function AdminCustomersPanel({ customers, orders }: { customers: any[]; o
                   <th className="px-5 py-3.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Customer</th>
                   <th className="px-5 py-3.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Contact &amp; Address</th>
                   <th className="px-5 py-3.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Orders &amp; Spend</th>
-                  <th className="px-5 py-3.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Loyalty Points</th>
                   <th className="px-5 py-3.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Joined</th>
                 </tr>
               </thead>
@@ -656,12 +655,6 @@ export function AdminCustomersPanel({ customers, orders }: { customers: any[]; o
                         <div className="text-xs text-slate-500 dark:text-slate-400">
                           {stats.count} order{stats.count === 1 ? '' : 's'}
                         </div>
-                      </td>
-                      <td className="px-5 py-4">
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-xs font-semibold text-amber-900 dark:text-amber-200 tabular-nums">
-                          <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-400" aria-hidden="true" />
-                          {cust.loyalty_points || 0} pts
-                        </span>
                       </td>
                       <td className="px-5 py-4 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
                         {safeFormatDate(cust.created_at, 'MMM dd, yyyy')}
@@ -863,7 +856,20 @@ export function AdminBrandingPanel({
           </div>
 
           <div className="space-y-2">
-            <span className={adminLabelClass}>Homepage Background Photo (Optional)</span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                Homepage Background Photo (Optional)
+              </span>
+              {settings.hero_image_url && (
+                <button
+                  type="button"
+                  onClick={() => onChange('hero_image_url', '')}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 dark:text-rose-400 hover:underline"
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" /> Remove Photo
+                </button>
+              )}
+            </div>
             <div className="aspect-video bg-slate-50 dark:bg-slate-950 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 relative flex items-center justify-center overflow-hidden">
               {settings.hero_image_url ? (
                 <>
@@ -1020,11 +1026,14 @@ export function AdminReviewsPanel({
             Reviews &amp; Testimonials
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
-            Review customer feedback before publishing it to{' '}
+            Approve reviews for{' '}
             <Link to="/testimonials" target="_blank" rel="noopener noreferrer" className="text-primary dark:text-blue-400 font-semibold hover:underline">
               All Testimonials
             </Link>{' '}
-            or your home page.
+            or mark them <strong>Feature on Home</strong> to display on your{' '}
+            <Link to="/" target="_blank" rel="noopener noreferrer" className="text-primary dark:text-blue-400 font-semibold hover:underline">
+              Home Page
+            </Link>.
           </p>
         </div>
 
@@ -1036,6 +1045,10 @@ export function AdminReviewsPanel({
           <RefreshCcw className="w-4 h-4" aria-hidden="true" />
           Refresh
         </button>
+      </div>
+
+      <div className="p-3.5 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 text-xs text-blue-950 dark:text-blue-100 leading-relaxed">
+        <strong>How Home Page reviews work:</strong> When at least one customer review is marked <strong>Feature on Home</strong>, those live customer reviews replace the starter quotes from Homepage Editor on your landing page.
       </div>
 
       <div className="flex flex-wrap gap-2">

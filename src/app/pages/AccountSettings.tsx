@@ -7,11 +7,14 @@ import { Link, useNavigate } from 'react-router';
 import { fetchLoyaltyTransactions, uploadAvatar, deleteUserAccount } from '../../lib/api';
 import { format } from 'date-fns';
 import { supabase } from '../../lib/supabase';
+import { useSiteSettings } from '../context/SiteSettingsContext';
 import { validateNigerianPhone } from '../../lib/utils';
 
 export function AccountSettings() {
   const { user, signOut } = useAuth();
   const { profile, updateProfile, refreshProfile, loading: profileLoading } = useProfile();
+  const settings = useSiteSettings();
+  const loyaltyEnabled = settings.loyalty_enabled === 'true';
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -133,7 +136,7 @@ export function AccountSettings() {
             </div>
             <h3 className="text-xl font-black text-gray-900 mb-2">Delete Your Account</h3>
             <p className="text-sm text-gray-500 mb-4 leading-relaxed">
-              This is permanent and cannot be undone. All your data, orders, and loyalty points will be erased.
+              This is permanent and cannot be undone. All your account data and order history will be erased.
             </p>
             <p className="text-sm font-bold text-gray-700 mb-3">Type <span className="text-red-600 font-black">DELETE</span> to confirm:</p>
             <input
@@ -202,24 +205,26 @@ export function AccountSettings() {
             </div>
           </div>
 
-          <button
-            onClick={handleLoadLoyalty}
-            className="bg-white/10 backdrop-blur-xl p-6 rounded-[28px] border border-white/20 flex items-center gap-4 hover:bg-white/20 transition-all text-left"
-          >
-            <div className="w-12 h-12 bg-primary rounded-2xl flex items-center justify-center text-primary-foreground shadow-lg shadow-primary/20">
-              <Coins className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="text-[10px] font-black uppercase tracking-widest text-amber-300 mb-0.5">LIMA Rewards Balance</div>
-              <div className="text-2xl font-black">{profile?.loyalty_points || 0} <span className="text-sm font-medium text-gray-200">Points</span></div>
-              <div className="text-[10px] text-gray-200 font-medium mt-0.5">≈ ₦{profile?.loyalty_points || 0} value · Click for history</div>
-            </div>
-          </button>
+          {loyaltyEnabled && (
+            <button
+              onClick={handleLoadLoyalty}
+              className="bg-white/10 backdrop-blur-xl p-6 rounded-[28px] border border-white/20 flex items-center gap-4 hover:bg-white/20 transition-all text-left"
+            >
+              <div className="w-12 h-12 bg-primary rounded-2xl flex items-center justify-center text-primary-foreground shadow-lg shadow-primary/20">
+                <Coins className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="text-[10px] font-black uppercase tracking-widest text-amber-300 mb-0.5">LIMA Rewards Balance</div>
+                <div className="text-2xl font-black tabular-nums">{profile?.loyalty_points || 0} <span className="text-sm font-medium text-gray-200">Points</span></div>
+                <div className="text-[10px] text-gray-200 font-medium mt-0.5">≈ ₦{profile?.loyalty_points || 0} value · Click for history</div>
+              </div>
+            </button>
+          )}
         </div>
       </div>
 
       {/* Loyalty History Panel */}
-      {showLoyalty && (
+      {loyaltyEnabled && showLoyalty && (
         <div className="bg-white rounded-[32px] border border-gray-100 shadow-sm p-8">
           <h3 className="text-lg font-black text-gray-900 mb-6 flex items-center gap-2">
             <Gift className="w-5 h-5 text-primary" /> Loyalty Transaction History

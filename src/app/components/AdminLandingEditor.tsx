@@ -357,6 +357,10 @@ export function AdminLandingEditor({
           </button>
         </div>
 
+        <p className="text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 rounded-xl px-3.5 py-2.5 leading-relaxed">
+          These starter quotes appear on the Home Page by default. Once you click <strong>Feature on Home</strong> on real customer reviews inside <strong>Reviews &amp; Testimonials</strong>, those real reviews automatically show instead.
+        </p>
+
         <div className="grid md:grid-cols-2 gap-4">
           <div>
             <label className={labelClass}>Section Label</label>

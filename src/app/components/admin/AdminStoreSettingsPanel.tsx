@@ -3,7 +3,6 @@ import {
   Mail,
   MapPin,
   Wrench,
-  Star,
   Share2,
   Save,
   ArrowRight,
@@ -11,6 +10,7 @@ import {
   Image as ImageIcon,
   LayoutTemplate,
   Sparkles,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   adminCardClass,
@@ -44,7 +44,7 @@ export function AdminStoreSettingsPanel({
       ['contact_email', settings.contact_email || ''],
       ['contact_address', settings.contact_address || ''],
       ['maintenance_mode', isMaintenanceOn ? 'true' : 'false'],
-      ['points_redemption_rate', settings.points_redemption_rate || '1'],
+      ['loyalty_enabled', 'false'],
       ['instagram_url', settings.instagram_url || ''],
       ['facebook_url', settings.facebook_url || ''],
       ['twitter_url', settings.twitter_url || ''],
@@ -187,34 +187,20 @@ export function AdminStoreSettingsPanel({
         </div>
       </div>
 
-      {/* Loyalty Points Rule */}
-      <div className={`${adminCardClass} p-5 sm:p-6 space-y-4`}>
-        <div>
-          <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <Star className="w-4 h-4 text-amber-500 fill-amber-400" aria-hidden="true" />
-            Loyalty Rewards Value
-          </h2>
-          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-            Set how much 1 customer loyalty point is worth in Naira when used at checkout.
-          </p>
-        </div>
-
-        <div className="max-w-xs">
-          <label htmlFor="set-points-rate" className={adminLabelClass}>
-            Naira Value per 1 Loyalty Point (₦)
-          </label>
-          <input
-            id="set-points-rate"
-            type="number"
-            min="0"
-            step="0.5"
-            value={settings.points_redemption_rate ?? '1'}
-            onChange={(e) => onChange('points_redemption_rate', e.target.value)}
-            className={adminInputClass}
-          />
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Example: <strong>1</strong> means 100 points = ₦100 discount.
-          </p>
+      {/* Loyalty Program Notice */}
+      <div className={`${adminCardClass} p-5 sm:p-6`}>
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+          </div>
+          <div>
+            <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              Loyalty Points Paused
+            </h2>
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
+              Loyalty points earning and redemption are currently paused across the store for fraud prevention until your planned relaunch (Feb/Mar). Promo codes in Discounts &amp; Sales still work normally.
+            </p>
+          </div>
         </div>
       </div>
 

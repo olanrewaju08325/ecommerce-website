@@ -81,6 +81,7 @@ function createInMemorySupabaseClient(): SupabaseClient {
     contact_messages: [],
     notifications: [],
     admin_activity_log: [],
+    refund_requests: [],
     shipping_zones: [
       {
         id: 'zone-berger',
@@ -171,6 +172,7 @@ function createInMemorySupabaseClient(): SupabaseClient {
       { key: 'accent_color', value: '#c2410c' },
       { key: 'whatsapp_number', value: '2348160787438' },
       { key: 'shipping_fee', value: '1000' },
+      { key: 'loyalty_enabled', value: 'false' },
       { key: 'points_redemption_rate', value: '1' },
       { key: 'contact_phone', value: '+234 816 078 7438' },
       { key: 'contact_email', value: 'support@lima.store' },
@@ -655,9 +657,11 @@ function createInMemorySupabaseClient(): SupabaseClient {
           discountVal = dc.type === 'percentage' ? subtotal * (Number(dc.value) / 100) : Number(dc.value);
           dc.uses_count = (dc.uses_count || 0) + 1;
         }
+        const loyaltyFlag = getTable('site_settings').find((s) => s.key === 'loyalty_enabled')?.value === 'true';
+        const effectivePointsRedeemed = loyaltyFlag ? pointsRedeemed : 0;
         const rateRow = getTable('site_settings').find((s) => s.key === 'points_redemption_rate');
         const pointsRate = Number(rateRow?.value || 1);
-        const totalAmount = Math.max(0, subtotal - discountVal - pointsRedeemed * pointsRate + shipping);
+        const totalAmount = Math.max(0, subtotal - discountVal - effectivePointsRedeemed * pointsRate + shipping);
         const orderId = generateId();
         const now = new Date().toISOString();
         getTable('orders').push({
@@ -666,7 +670,7 @@ function createInMemorySupabaseClient(): SupabaseClient {
           status: 'pending',
           total_amount: totalAmount,
           discount_code: normalizedCode || null,
-          points_redeemed: pointsRedeemed,
+          points_redeemed: effectivePointsRedeemed,
           shipping_fee: shipping,
           shipping_location: shippingLocation,
           customer_name: params.p_customer_name ?? null,
@@ -682,32 +686,7 @@ function createInMemorySupabaseClient(): SupabaseClient {
         for (const ri of resolvedItems) {
           getTable('order_items').push({ id: generateId(), order_id: orderId, ...ri });
         }
-        const earnedPoints = Math.floor(totalAmount / 100);
-        if (pointsRedeemed > 0) {
-          getTable('loyalty_transactions').push({
-            id: generateId(),
-            user_id: params.p_customer_id,
-            order_id: orderId,
-            type: 'redeemed',
-            points: -pointsRedeemed,
-            description: `Redeemed on Order #${orderId.slice(0, 8)}`,
-            earned_at: now,
-            created_at: now,
-          });
-        }
-        if (earnedPoints > 0) {
-          getTable('loyalty_transactions').push({
-            id: generateId(),
-            user_id: params.p_customer_id,
-            order_id: orderId,
-            type: 'earned',
-            points: earnedPoints,
-            description: `Earned from Order #${orderId.slice(0, 8)}`,
-            earned_at: now,
-            created_at: now,
-          });
-        }
-        profile.loyalty_points = (profile.loyalty_points || 0) - pointsRedeemed + earnedPoints;
+        const earnedPoints = 0;
         return {
           data: {
             order_id: orderId,
@@ -718,6 +697,59 @@ function createInMemorySupabaseClient(): SupabaseClient {
           },
           error: null,
         };
+      }
+      if (fnName === 'cancel_order_secure') {
+        const order = getTable('orders').find((o) => o.id === params.p_order_id);
+        if (!order || !currentSession?.user || order.customer_id !== currentSession.user.id) {
+          return { data: null, error: { message: 'Order not found.' } };
+        }
+        if (order.status !== 'pending') {
+          return { data: null, error: { message: 'Only pending orders can be cancelled.' } };
+        }
+        order.status = 'cancelled';
+        const orderItems = getTable('order_items').filter((oi) => oi.order_id === order.id);
+        for (const oi of orderItems) {
+          const prod = getTable('products').find((p) => p.id === oi.product_id);
+          if (prod) {
+            prod.stock_quantity = (prod.stock_quantity || 0) + Number(oi.quantity || 0);
+            prod.in_stock = prod.stock_quantity > 0;
+          }
+        }
+        return { data: { id: order.id, status: 'cancelled' }, error: null };
+      }
+      if (fnName === 'submit_refund_request_secure') {
+        const order = getTable('orders').find((o) => o.id === params.p_order_id);
+        if (!order || !currentSession?.user || order.customer_id !== currentSession.user.id) {
+          return { data: null, error: { message: 'Order not found.' } };
+        }
+        if (order.payment_status !== 'confirmed') {
+          return { data: null, error: { message: 'Only orders with confirmed payment can request a refund.' } };
+        }
+        const existing = getTable('refund_requests').find(
+          (r) => r.order_id === order.id && ['pending', 'under_review', 'approved', 'refunded'].includes(r.status)
+        );
+        if (existing) {
+          return { data: null, error: { message: 'A refund request is already active for this order.' } };
+        }
+        const now = new Date().toISOString();
+        const row = {
+          id: generateId(),
+          order_id: order.id,
+          customer_id: currentSession.user.id,
+          reason_type: params.p_reason_type,
+          resolution_preference: params.p_resolution_preference || 'refund',
+          details: params.p_details,
+          evidence_url: params.p_evidence_url || null,
+          bank_name: params.p_bank_name || null,
+          account_number: params.p_account_number || null,
+          account_name: params.p_account_name || null,
+          requested_amount: Number(order.total_amount || 0),
+          status: 'pending',
+          created_at: now,
+          updated_at: now,
+        };
+        getTable('refund_requests').push(row);
+        return { data: row, error: null };
       }
       return { data: null, error: { message: `Mock RPC "${fnName}" is not implemented.` } };
     },

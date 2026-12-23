@@ -58,6 +58,7 @@ export interface SiteSettings {
   footer_tagline: string;
   footer_copyright: string;
   shipping_fee: string;
+  loyalty_enabled: string;
   points_redemption_rate: string;
   contact_phone: string;
   contact_email: string;
@@ -156,6 +157,7 @@ const defaultSettings: SiteSettings = {
   footer_tagline: 'Your one-stop shop for essential lifestyle products with premium quality.',
   footer_copyright: 'Lima Essential Variety Store. All rights reserved.',
   shipping_fee: '1000',
+  loyalty_enabled: 'false',
   points_redemption_rate: '1',
   contact_phone: '+234 816 078 7438',
   contact_email: 'support@lima.store',

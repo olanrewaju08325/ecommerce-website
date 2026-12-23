@@ -430,32 +430,48 @@ export async function fetchApprovedTestimonials(options: {
   featuredOnly?: boolean;
   limit?: number;
 } = {}): Promise<ReviewRecord[]> {
-  let query = supabase
-    .from('reviews')
-    .select('*, product:products(id, name)')
-    .eq('status', 'approved')
-    .order('created_at', { ascending: false });
+  const buildQuery = (withProductJoin: boolean) => {
+    let query = supabase
+      .from('reviews')
+      .select(withProductJoin ? '*, product:products(id, name)' : '*')
+      .eq('status', 'approved')
+      .order('reviewed_at', { ascending: false, nullsFirst: false })
+      .order('created_at', { ascending: false });
 
-  if (options.featuredOnly) {
-    query = query.eq('show_on_home', true);
-  }
-  if (options.limit) {
-    query = query.limit(options.limit);
+    if (options.featuredOnly) {
+      query = query.eq('show_on_home', true);
+    }
+    if (options.limit) {
+      query = query.limit(options.limit);
+    }
+    return query;
+  };
+
+  let { data, error } = await buildQuery(true);
+  if (error) {
+    // Fallback without relational embed in case schema cache / FK relationship is pending reload
+    const fallback = await buildQuery(false);
+    if (fallback.error) throw fallback.error;
+    data = fallback.data;
   }
 
-  const { data, error } = await query;
-  if (error) throw error;
-  return (data || []) as ReviewRecord[];
+  return ((data || []) as ReviewRecord[]).sort((a, b) => {
+    const tA = new Date(a.reviewed_at || a.created_at || 0).getTime();
+    const tB = new Date(b.reviewed_at || b.created_at || 0).getTime();
+    return tB - tA;
+  });
 }
 
 export async function moderateReview(
   id: string,
   updates: { status?: ReviewStatus; show_on_home?: boolean }
 ) {
-  const payload: Record<string, any> = {};
+  const nowIso = new Date().toISOString();
+  const payload: Record<string, any> = {
+    reviewed_at: nowIso,
+  };
   if (updates.status !== undefined) {
     payload.status = updates.status;
-    payload.reviewed_at = new Date().toISOString();
     if (updates.status !== 'approved') {
       payload.show_on_home = false;
     }
@@ -571,7 +587,11 @@ export async function saveSiteSettingsBulk(entries: Array<[string, string]>) {
 
 // Analytics for Admin
 export async function fetchRevenueData() {
-  const { data, error } = await supabase.from('orders').select('total_amount, created_at').neq('status', 'cancelled');
+  const { data, error } = await supabase
+    .from('orders')
+    .select('total_amount, created_at')
+    .neq('status', 'cancelled')
+    .order('created_at', { ascending: true });
   if (error) throw error;
   return data;
 }
@@ -843,3 +863,196 @@ export function buildWhatsAppOrderUrl(
 
   return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(lines.join('\n'))}`;
 }
+
+// ============================================================
+// Hardened Customer Cancellation & Refund Requests
+// ============================================================
+export type RefundReasonType =
+  | 'damaged'
+  | 'wrong_item'
+  | 'missing_item'
+  | 'cancelled_paid'
+  | 'change_of_mind'
+  | 'other';
+
+export type RefundResolutionType = 'refund' | 'exchange';
+
+export type RefundStatus = 'pending' | 'under_review' | 'approved' | 'rejected' | 'refunded';
+
+export interface RefundRequestRecord {
+  id: string;
+  order_id: string;
+  customer_id: string;
+  reason_type: RefundReasonType;
+  resolution_preference: RefundResolutionType;
+  details: string;
+  evidence_url?: string | null;
+  bank_name?: string | null;
+  account_number?: string | null;
+  account_name?: string | null;
+  requested_amount: number;
+  approved_amount?: number | null;
+  refund_reference?: string | null;
+  admin_note?: string | null;
+  status: RefundStatus;
+  reviewed_at?: string | null;
+  created_at: string;
+  updated_at?: string;
+  order?: {
+    id: string;
+    total_amount: number;
+    payment_status?: string;
+    status?: string;
+    customer_name?: string;
+    customer_phone?: string;
+    payment_reference?: string;
+    shipping_location?: string;
+    created_at?: string;
+  } | null;
+}
+
+export async function cancelOwnOrder(orderId: string) {
+  const { error } = await supabase.rpc('cancel_order_secure', {
+    p_order_id: orderId,
+  });
+
+  if (!error) return;
+
+  // Graceful fallback only if Section 18 SQL hasn't been applied yet
+  const code = (error as any)?.code || '';
+  const msg = String(error.message || '');
+  if (code === 'PGRST202' || code === '42883' || msg.includes('Could not find the function')) {
+    await updateOrderStatus(orderId, 'cancelled');
+    return;
+  }
+
+  throw error;
+}
+
+export async function uploadReturnEvidence(file: File, userId: string): Promise<string> {
+  const check = validateImageUpload(file, { receiptOnly: true, maxBytes: 5 * 1024 * 1024 });
+  if (!check.ok) throw new Error(check.error);
+  const path = `${userId}/${sanitizeStorageFileName('evidence', check.ext)}`;
+  const { data, error } = await supabase.storage
+    .from('return-evidence')
+    .upload(path, file, { upsert: false, contentType: file.type });
+  if (error) throw error;
+  return data.path;
+}
+
+export async function getSignedEvidenceUrl(path: string): Promise<string> {
+  if (!path) throw new Error('No evidence image attached.');
+  if (path.startsWith('http://') || path.startsWith('https://')) {
+    return path;
+  }
+  const { data, error } = await supabase.storage
+    .from('return-evidence')
+    .createSignedUrl(path, 3600);
+  if (error || !data?.signedUrl) {
+    throw error || new Error('Could not load evidence photo.');
+  }
+  return data.signedUrl;
+}
+
+export async function submitRefundRequest(params: {
+  orderId: string;
+  reasonType: RefundReasonType;
+  resolutionPreference: RefundResolutionType;
+  details: string;
+  evidenceUrl?: string | null;
+  bankName?: string;
+  accountNumber?: string;
+  accountName?: string;
+}): Promise<RefundRequestRecord> {
+  const { data, error } = await supabase.rpc('submit_refund_request_secure', {
+    p_order_id: params.orderId,
+    p_reason_type: params.reasonType,
+    p_resolution_preference: params.resolutionPreference,
+    p_details: params.details.trim(),
+    p_evidence_url: params.evidenceUrl || null,
+    p_bank_name: params.bankName?.trim() || null,
+    p_account_number: params.accountNumber?.trim() || null,
+    p_account_name: params.accountName?.trim() || null,
+  });
+
+  if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as RefundRequestRecord;
+  return row;
+}
+
+export async function fetchMyRefundRequests(userId: string): Promise<RefundRequestRecord[]> {
+  const { data, error } = await supabase
+    .from('refund_requests')
+    .select('*')
+    .eq('customer_id', userId)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    // Graceful empty list before Section 18 SQL is run
+    console.warn('Could not load refund_requests:', error.message);
+    return [];
+  }
+  return (data || []) as RefundRequestRecord[];
+}
+
+export async function fetchAllRefundRequests(): Promise<RefundRequestRecord[]> {
+  const buildQuery = (withJoin: boolean) =>
+    supabase
+      .from('refund_requests')
+      .select(
+        withJoin
+          ? '*, order:orders(id, total_amount, payment_status, status, customer_name, customer_phone, payment_reference, shipping_location, created_at)'
+          : '*'
+      )
+      .order('created_at', { ascending: false });
+
+  const first = await buildQuery(true);
+  if (!first.error) {
+    return (first.data || []) as RefundRequestRecord[];
+  }
+
+  const fallback = await buildQuery(false);
+  if (fallback.error) throw fallback.error;
+  return (fallback.data || []) as RefundRequestRecord[];
+}
+
+export async function updateRefundRequest(
+  id: string,
+  updates: {
+    status?: RefundStatus;
+    approved_amount?: number | null;
+    refund_reference?: string | null;
+    admin_note?: string | null;
+  }
+): Promise<RefundRequestRecord> {
+  const payload: Record<string, any> = {
+    updated_at: new Date().toISOString(),
+  };
+  if (updates.status !== undefined) {
+    payload.status = updates.status;
+    payload.reviewed_at = new Date().toISOString();
+  }
+  if (updates.approved_amount !== undefined) {
+    payload.approved_amount = updates.approved_amount;
+  }
+  if (updates.refund_reference !== undefined) {
+    payload.refund_reference = updates.refund_reference?.trim() || null;
+  }
+  if (updates.admin_note !== undefined) {
+    payload.admin_note = updates.admin_note?.trim() || null;
+  }
+
+  const { data, error } = await supabase
+    .from('refund_requests')
+    .update(payload)
+    .eq('id', id)
+    .select('*')
+    .single();
+
+  if (error) throw error;
+  if (!data) {
+    throw new Error('Could not update refund request. Check admin permissions in Supabase.');
+  }
+  return data as RefundRequestRecord;
+}
+

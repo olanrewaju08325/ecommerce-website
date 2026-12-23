@@ -1,9 +1,38 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
-import { fetchOrders, updateOrderStatus, buildWhatsAppOrderUrl, getSignedReceiptUrl } from '../../lib/api';
+import {
+  fetchOrders,
+  cancelOwnOrder,
+  buildWhatsAppOrderUrl,
+  getSignedReceiptUrl,
+  fetchMyRefundRequests,
+  submitRefundRequest,
+  uploadReturnEvidence,
+  type RefundReasonType,
+  type RefundRequestRecord,
+  type RefundResolutionType,
+} from '../../lib/api';
 import { formatNaira } from '../../lib/utils';
-import { Package, ChevronDown, ChevronUp, Clock, Truck, CheckCircle, ExternalLink, Zap, X, ShoppingCart, AlertTriangle, Image as ImageIcon, Copy } from 'lucide-react';
+import { validateImageUpload } from '../../lib/security';
+import {
+  Package,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Truck,
+  CheckCircle,
+  ExternalLink,
+  Zap,
+  X,
+  ShoppingCart,
+  AlertTriangle,
+  Image as ImageIcon,
+  Copy,
+  RotateCcw,
+  Upload,
+  Trash2,
+} from 'lucide-react';
 import { WhatsAppIcon } from '../components/WhatsAppIcon';
 import { format } from 'date-fns';
 import { Link, useNavigate } from 'react-router';
@@ -16,6 +45,7 @@ export function AccountOrders() {
   const settings = useSiteSettings();
   const navigate = useNavigate();
   const [orders, setOrders] = useState<any[]>([]);
+  const [refundRequests, setRefundRequests] = useState<RefundRequestRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedOrders, setExpandedOrders] = useState<string[]>([]);
   const [cancelConfirm, setCancelConfirm] = useState<string | null>(null);
@@ -23,32 +53,133 @@ export function AccountOrders() {
   const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(null);
   const [loadingReceiptId, setLoadingReceiptId] = useState<string | null>(null);
 
+  // Return / Refund modal state
+  const [refundTargetOrder, setRefundTargetOrder] = useState<any | null>(null);
+  const [reasonType, setReasonType] = useState<RefundReasonType>('damaged');
+  const [resolutionPreference, setResolutionPreference] = useState<RefundResolutionType>('refund');
+  const [details, setDetails] = useState('');
+  const [bankName, setBankName] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [accountName, setAccountName] = useState('');
+  const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
+  const [evidencePreview, setEvidencePreview] = useState('');
+  const [submittingRefund, setSubmittingRefund] = useState(false);
+
+  const loadOrderData = async () => {
+    if (!user) return;
+    try {
+      const [ordList, refList] = await Promise.all([
+        fetchOrders(user.id),
+        fetchMyRefundRequests(user.id),
+      ]);
+      setOrders(ordList || []);
+      setRefundRequests(refList || []);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (user) {
-      fetchOrders(user.id)
-        .then(setOrders)
-        .catch(console.error)
-        .finally(() => setLoading(false));
+      loadOrderData();
     }
   }, [user]);
 
   const toggleOrder = (id: string) => {
-    setExpandedOrders(prev =>
-      prev.includes(id) ? prev.filter(oid => oid !== id) : [...prev, id]
+    setExpandedOrders((prev) =>
+      prev.includes(id) ? prev.filter((oid) => oid !== id) : [...prev, id]
     );
   };
 
   const handleCancelOrder = async (orderId: string) => {
     setCancelling(true);
     try {
-      await updateOrderStatus(orderId, 'cancelled');
-      setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: 'cancelled' } : o));
-      toast.success('Order cancelled successfully.');
-    } catch {
-      toast.error('Failed to cancel order. Please try again.');
+      await cancelOwnOrder(orderId);
+      setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: 'cancelled' } : o)));
+      toast.success('Order cancelled and reserved stock released.');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to cancel order. Please try again.');
     } finally {
       setCancelling(false);
       setCancelConfirm(null);
+    }
+  };
+
+  const openRefundModal = (order: any) => {
+    setRefundTargetOrder(order);
+    setReasonType(order.status === 'cancelled' ? 'cancelled_paid' : 'damaged');
+    setResolutionPreference('refund');
+    setDetails('');
+    setBankName('');
+    setAccountNumber('');
+    setAccountName(order.customer_name || '');
+    if (evidencePreview) URL.revokeObjectURL(evidencePreview);
+    setEvidenceFile(null);
+    setEvidencePreview('');
+  };
+
+  const closeRefundModal = () => {
+    if (evidencePreview) URL.revokeObjectURL(evidencePreview);
+    setEvidenceFile(null);
+    setEvidencePreview('');
+    setRefundTargetOrder(null);
+  };
+
+  const handleEvidenceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const check = validateImageUpload(file, { receiptOnly: true, maxBytes: 5 * 1024 * 1024 });
+    if (!check.ok) {
+      toast.error(check.error || 'Please choose a JPG, PNG, or WebP photo under 5 MB.');
+      e.target.value = '';
+      return;
+    }
+    if (evidencePreview) URL.revokeObjectURL(evidencePreview);
+    setEvidenceFile(file);
+    setEvidencePreview(URL.createObjectURL(file));
+  };
+
+  const handleRefundSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !refundTargetOrder) return;
+    if (details.trim().length < 10) {
+      toast.error('Please describe the issue (at least 10 characters).');
+      return;
+    }
+    if (resolutionPreference === 'refund') {
+      if (!bankName.trim() || !/^\d{10}$/.test(accountNumber.trim()) || !accountName.trim()) {
+        toast.error('Enter your bank name, 10-digit account number, and matching account name.');
+        return;
+      }
+    }
+
+    setSubmittingRefund(true);
+    try {
+      let evidencePath: string | null = null;
+      if (evidenceFile) {
+        evidencePath = await uploadReturnEvidence(evidenceFile, user.id);
+      }
+
+      const created = await submitRefundRequest({
+        orderId: refundTargetOrder.id,
+        reasonType,
+        resolutionPreference,
+        details: details.trim(),
+        evidenceUrl: evidencePath,
+        bankName,
+        accountNumber,
+        accountName,
+      });
+
+      setRefundRequests((prev) => [created, ...prev]);
+      toast.success('Return/refund request submitted! Our team will review it shortly.');
+      closeRefundModal();
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not submit refund request.');
+    } finally {
+      setSubmittingRefund(false);
     }
   };
 
@@ -67,21 +198,21 @@ export function AccountOrders() {
 
   const getStatusConfig = (status: string) => {
     switch (status.toLowerCase()) {
-      case 'pending': return { color: 'bg-amber-100 text-amber-700', icon: Clock };
-      case 'processing': return { color: 'bg-blue-100 text-blue-700', icon: Package };
-      case 'shipped': return { color: 'bg-indigo-100 text-indigo-700', icon: Truck };
-      case 'delivered': return { color: 'bg-green-100 text-green-700', icon: CheckCircle };
-      case 'cancelled': return { color: 'bg-red-100 text-red-600', icon: X };
-      default: return { color: 'bg-gray-100 text-gray-700', icon: Clock };
+      case 'pending': return { color: 'bg-amber-100 text-amber-800', icon: Clock };
+      case 'processing': return { color: 'bg-blue-100 text-blue-800', icon: Package };
+      case 'shipped': return { color: 'bg-indigo-100 text-indigo-800', icon: Truck };
+      case 'delivered': return { color: 'bg-green-100 text-green-800', icon: CheckCircle };
+      case 'cancelled': return { color: 'bg-red-100 text-red-700', icon: X };
+      default: return { color: 'bg-gray-100 text-gray-800', icon: Clock };
     }
   };
 
   if (loading) {
     return (
       <div className="space-y-4 animate-pulse">
-        <div className="h-8 w-48 bg-gray-100 rounded-lg"></div>
+        <div className="h-8 w-48 bg-gray-100 rounded-lg" />
         {[...Array(3)].map((_, i) => (
-          <div key={i} className="h-40 bg-gray-50 rounded-2xl"></div>
+          <div key={i} className="h-40 bg-gray-50 rounded-2xl" />
         ))}
       </div>
     );
@@ -108,16 +239,16 @@ export function AccountOrders() {
           onClick={() => setReceiptPreviewUrl(null)}
         >
           <div
-            className="bg-white rounded-3xl p-4 max-w-lg w-full shadow-2xl space-y-3"
+            className="bg-white dark:bg-gray-900 rounded-3xl p-4 max-w-lg w-full shadow-2xl space-y-3"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-black text-gray-900">Uploaded Payment Receipt</h3>
+              <h3 className="text-base font-black text-gray-900 dark:text-white">Uploaded Payment Receipt</h3>
               <button
                 type="button"
                 aria-label="Close receipt preview"
                 onClick={() => setReceiptPreviewUrl(null)}
-                className="p-2 rounded-xl hover:bg-gray-100 text-gray-700"
+                className="p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-200"
               >
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
@@ -130,23 +261,28 @@ export function AccountOrders() {
           </div>
         </div>
       )}
+
       {/* Cancel Confirmation Dialog */}
       {cancelConfirm && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-8 max-w-sm w-full shadow-2xl">
+          <div className="bg-white dark:bg-gray-900 rounded-3xl p-7 max-w-sm w-full shadow-2xl border border-gray-200 dark:border-gray-800">
             <div className="w-12 h-12 bg-red-100 rounded-2xl flex items-center justify-center mb-4">
-              <AlertTriangle className="w-6 h-6 text-red-600" />
+              <AlertTriangle className="w-6 h-6 text-red-600" aria-hidden="true" />
             </div>
-            <h3 className="text-lg font-black text-gray-900 mb-2">Cancel this order?</h3>
-            <p className="text-sm text-gray-500 font-medium mb-6">This action cannot be undone. Your order will be marked as cancelled.</p>
+            <h3 className="text-lg font-black text-gray-900 dark:text-white mb-2">Cancel this order?</h3>
+            <p className="text-sm text-gray-600 dark:text-gray-300 font-medium mb-6">
+              This action cannot be undone. Reserved items will be returned to stock.
+            </p>
             <div className="flex gap-3">
               <button
+                type="button"
                 onClick={() => setCancelConfirm(null)}
-                className="flex-1 px-4 py-3 border border-gray-200 text-gray-700 rounded-2xl font-bold hover:bg-gray-50 transition-all"
+                className="flex-1 px-4 py-3 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 rounded-2xl font-bold hover:bg-gray-50 dark:hover:bg-gray-800 transition-all"
               >
                 Keep Order
               </button>
               <button
+                type="button"
                 onClick={() => handleCancelOrder(cancelConfirm)}
                 disabled={cancelling}
                 className="flex-1 px-4 py-3 bg-red-600 text-white rounded-2xl font-bold hover:bg-red-700 transition-all disabled:opacity-50"
@@ -158,18 +294,216 @@ export function AccountOrders() {
         </div>
       )}
 
+      {/* Request Return / Refund Modal */}
+      {refundTargetOrder && (
+        <div
+          className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 overflow-y-auto"
+          onClick={closeRefundModal}
+        >
+          <div
+            className="bg-white dark:bg-gray-900 rounded-3xl p-6 sm:p-7 max-w-lg w-full shadow-2xl border border-gray-200 dark:border-gray-800 space-y-5 my-auto max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-black text-gray-900 dark:text-white">
+                  Request Return or Refund
+                </h3>
+                <p className="text-xs text-gray-600 dark:text-gray-400 mt-0.5 tabular-nums">
+                  Order #{String(refundTargetOrder.id || '').slice(0, 8).toUpperCase()} &middot; Max Refundable: {formatNaira(refundTargetOrder.total_amount)}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close refund form"
+                onClick={closeRefundModal}
+                className="p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-950 dark:text-amber-100 leading-relaxed">
+              Damage claims must be submitted within <strong>48 hours of delivery</strong>. Our team may request your unboxing video on WhatsApp before approving.
+            </div>
+
+            <form onSubmit={handleRefundSubmit} className="space-y-4">
+              <div>
+                <label htmlFor="ref-reason" className="block text-xs font-bold text-gray-700 dark:text-gray-200 mb-1.5">
+                  Reason for Request
+                </label>
+                <select
+                  id="ref-reason"
+                  value={reasonType}
+                  onChange={(e) => setReasonType(e.target.value as RefundReasonType)}
+                  className="w-full px-3.5 py-2.5 bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 rounded-xl text-sm font-medium text-gray-900 dark:text-white"
+                >
+                  <option value="damaged">Damaged or Defective Item Delivered</option>
+                  <option value="wrong_item">Wrong Item Delivered</option>
+                  <option value="missing_item">Missing Item from Parcel</option>
+                  <option value="cancelled_paid">Cancelled Paid Order Before Dispatch</option>
+                  <option value="change_of_mind">Changed Mind (Unused &amp; Seal Intact)</option>
+                </select>
+              </div>
+
+              <div>
+                <span className="block text-xs font-bold text-gray-700 dark:text-gray-200 mb-1.5">
+                  Preferred Resolution
+                </span>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {[
+                    { id: 'refund' as RefundResolutionType, label: 'Bank Refund' },
+                    { id: 'exchange' as RefundResolutionType, label: 'Item Replacement' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setResolutionPreference(opt.id)}
+                      className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-bold border transition-colors ${
+                        resolutionPreference === opt.id
+                          ? 'bg-primary text-primary-foreground border-primary'
+                          : 'bg-gray-50 dark:bg-gray-800 text-gray-800 dark:text-gray-200 border-gray-300 dark:border-gray-700'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="ref-details" className="block text-xs font-bold text-gray-700 dark:text-gray-200 mb-1.5">
+                  Explain What Happened
+                </label>
+                <textarea
+                  id="ref-details"
+                  required
+                  rows={3}
+                  maxLength={900}
+                  value={details}
+                  onChange={(e) => setDetails(e.target.value)}
+                  placeholder="Describe the damaged/wrong item or cancellation reason clearly..."
+                  className="w-full px-3.5 py-2.5 bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 rounded-xl text-sm text-gray-900 dark:text-white resize-none"
+                />
+              </div>
+
+              {/* Photo Evidence Upload */}
+              <div className="p-3.5 rounded-xl border border-dashed border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 space-y-2">
+                <div className="text-xs font-bold text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
+                  <Upload className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+                  Upload Item / Damage Photo (Recommended)
+                </div>
+                {evidencePreview ? (
+                  <div className="flex items-center gap-3">
+                    <img
+                      src={evidencePreview}
+                      alt="Evidence preview"
+                      className="w-12 h-12 rounded-lg object-cover border border-gray-300"
+                    />
+                    <span className="text-xs font-medium text-gray-700 dark:text-gray-200 truncate flex-1">
+                      {evidenceFile?.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        URL.revokeObjectURL(evidencePreview);
+                        setEvidencePreview('');
+                        setEvidenceFile(null);
+                      }}
+                      aria-label="Remove uploaded photo"
+                      className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
+                    >
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                ) : (
+                  <label className="inline-flex items-center gap-1.5 px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg text-xs font-bold text-gray-800 dark:text-gray-100 cursor-pointer hover:bg-gray-100">
+                    <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                    Choose Photo (JPG/PNG/WebP, max 5 MB)
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleEvidenceChange}
+                      className="sr-only"
+                    />
+                  </label>
+                )}
+              </div>
+
+              {resolutionPreference === 'refund' && (
+                <div className="space-y-3 pt-2 border-t border-gray-200 dark:border-gray-800">
+                  <p className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                    Bank Details for Refund <span className="text-rose-600 dark:text-rose-400">(must match original sender name)</span>
+                  </p>
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <input
+                      type="text"
+                      required
+                      value={bankName}
+                      onChange={(e) => setBankName(e.target.value)}
+                      placeholder="Bank Name (e.g. GTBank, OPay)"
+                      aria-label="Refund bank name"
+                      className="w-full px-3.5 py-2.5 bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 rounded-xl text-sm text-gray-900 dark:text-white"
+                    />
+                    <input
+                      type="text"
+                      required
+                      inputMode="numeric"
+                      maxLength={10}
+                      value={accountNumber}
+                      onChange={(e) => setAccountNumber(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                      placeholder="10-digit Account Number"
+                      aria-label="Refund 10-digit account number"
+                      className="w-full px-3.5 py-2.5 bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 rounded-xl text-sm text-gray-900 dark:text-white tabular-nums"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    value={accountName}
+                    onChange={(e) => setAccountName(e.target.value)}
+                    placeholder="Account Holder Full Name"
+                    aria-label="Refund account holder name"
+                    className="w-full px-3.5 py-2.5 bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 rounded-xl text-sm text-gray-900 dark:text-white"
+                  />
+                </div>
+              )}
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={closeRefundModal}
+                  className="flex-1 min-h-[44px] px-4 py-2.5 border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 rounded-xl font-bold text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingRefund}
+                  className="flex-1 min-h-[44px] px-4 py-2.5 bg-primary text-primary-foreground rounded-xl font-bold text-sm hover:bg-primary/90 disabled:opacity-50"
+                >
+                  {submittingRefund ? 'Submitting...' : 'Submit Request'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       <div>
-        <h2 className="text-3xl font-black text-gray-900 tracking-tight leading-none mb-2">Order History</h2>
-        <p className="text-sm font-medium text-gray-600">Track and manage your recent purchases</p>
+        <h2 className="text-3xl font-black text-gray-900 dark:text-white tracking-tight leading-none mb-2">Order History</h2>
+        <p className="text-sm font-medium text-gray-600 dark:text-gray-300">
+          Track purchases, manage pending orders, or request a return on paid orders
+        </p>
       </div>
 
       {orders.length === 0 ? (
-        <div className="text-center py-24 bg-gray-50 rounded-[40px] border-2 border-dashed border-gray-200">
-          <div className="w-20 h-20 bg-white rounded-3xl flex items-center justify-center mx-auto mb-6 shadow-sm">
-            <Package className="w-10 h-10 text-gray-400" />
+        <div className="text-center py-24 bg-gray-50 dark:bg-gray-900 rounded-[40px] border-2 border-dashed border-gray-200 dark:border-gray-800">
+          <div className="w-20 h-20 bg-white dark:bg-gray-800 rounded-3xl flex items-center justify-center mx-auto mb-6 shadow-sm">
+            <Package className="w-10 h-10 text-gray-400" aria-hidden="true" />
           </div>
-          <h3 className="text-xl font-bold text-gray-900 mb-2">No orders found</h3>
-          <p className="text-gray-600 font-medium mb-8">You haven't placed any orders yet.</p>
+          <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">No orders found</h3>
+          <p className="text-gray-600 dark:text-gray-300 font-medium mb-8">You haven&apos;t placed any orders yet.</p>
           <Link to="/shop" className="inline-block px-8 py-4 bg-primary text-primary-foreground rounded-2xl font-bold hover:bg-primary/90 transition-all">
             Start Shopping
           </Link>
@@ -181,11 +515,13 @@ export function AccountOrders() {
             const statusCfg = getStatusConfig(order.status);
             const StatusIcon = statusCfg.icon;
             const isPending = order.status?.toLowerCase() === 'pending';
+            const isPaid = order.payment_status === 'confirmed';
+            const refundReq = refundRequests.find((r) => r.order_id === order.id);
 
             return (
               <div
                 key={order.id}
-                className={`group border transition-all duration-300 overflow-hidden ${isExpanded ? 'bg-white border-primary/20 shadow-2xl shadow-primary/5 rounded-[32px]' : 'bg-white border-gray-100 hover:border-gray-200 rounded-2xl hover:shadow-lg'}`}
+                className={`group border transition-all duration-300 overflow-hidden ${isExpanded ? 'bg-white dark:bg-gray-900 border-primary/20 shadow-2xl shadow-primary/5 rounded-[32px]' : 'bg-white dark:bg-gray-900 border-gray-100 dark:border-gray-800 hover:border-gray-200 rounded-2xl hover:shadow-lg'}`}
               >
                 {/* Header Strip */}
                 <div
@@ -234,8 +570,8 @@ export function AccountOrders() {
                     </div>
 
                     <div className="flex sm:flex-col items-center sm:items-end gap-2 sm:gap-0">
-                      <div className="font-black text-gray-900 dark:text-white text-sm sm:text-base">{formatNaira(order.total_amount)}</div>
-                      <div className={`flex items-center px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-tight sm:mt-1 ${statusCfg.color}`}>
+                      <div className="font-black text-gray-900 dark:text-white text-sm sm:text-base tabular-nums">{formatNaira(order.total_amount)}</div>
+                      <div className={`flex items-center px-3 py-1 rounded-md text-[10px] font-black uppercase tracking-tight sm:mt-1 ${statusCfg.color}`}>
                         <StatusIcon className="w-3 h-3 mr-1" aria-hidden="true" />
                         {order.status}
                       </div>
@@ -252,7 +588,7 @@ export function AccountOrders() {
                   <div className="px-4 sm:px-6 pb-5 sm:pb-6">
                     <div className="h-px bg-gray-100 dark:bg-gray-800 mb-5" />
 
-                    <div className="grid lg:grid-cols-3 gap-8 mb-8">
+                    <div className="grid lg:grid-cols-3 gap-8 mb-6">
                       <div className="lg:col-span-2 space-y-4 min-w-0">
                         <h4 className="text-xs font-black uppercase tracking-widest text-gray-600 dark:text-gray-400 mb-3">Order Items</h4>
                         {order.order_items?.map((item: any) => (
@@ -261,10 +597,16 @@ export function AccountOrders() {
                               <img src={item.product?.image_url} alt="" className="w-full h-full object-cover transition-transform group-hover/item:scale-110" />
                             </div>
                             <div className="flex-1 min-w-0">
-                              <h5 className="font-bold text-gray-900 dark:text-white text-sm sm:text-base truncate">{item.product?.name}</h5>
-                              <div className="text-xs text-gray-600 dark:text-gray-400 font-medium">{item.quantity} unit{item.quantity > 1 ? 's' : ''} × {formatNaira(item.unit_price)}</div>
+                              <h5 className="font-bold text-gray-900 dark:text-white text-sm sm:text-base truncate">
+                                {item.product?.name || item.product_name || 'Item'}
+                              </h5>
+                              <div className="text-xs text-gray-600 dark:text-gray-400 font-medium tabular-nums">
+                                {item.quantity} unit{item.quantity > 1 ? 's' : ''} × {formatNaira(item.unit_price)}
+                              </div>
                             </div>
-                            <div className="text-sm font-black text-gray-900 dark:text-white shrink-0">{formatNaira(item.unit_price * item.quantity)}</div>
+                            <div className="text-sm font-black text-gray-900 dark:text-white shrink-0 tabular-nums">
+                              {formatNaira(item.unit_price * item.quantity)}
+                            </div>
                           </div>
                         ))}
 
@@ -298,32 +640,32 @@ export function AccountOrders() {
                       </div>
 
                       <div className="bg-gray-50 dark:bg-gray-800/50 rounded-2xl p-5 sm:p-6 border border-gray-200 dark:border-gray-700">
-                        <h4 className="text-xs font-black uppercase tracking-widest text-gray-600 mb-4">Payment Summary</h4>
+                        <h4 className="text-xs font-black uppercase tracking-widest text-gray-600 dark:text-gray-400 mb-4">Payment Summary</h4>
                         <div className="space-y-3">
-                          <div className="flex justify-between text-sm font-medium text-gray-500">
+                          <div className="flex justify-between text-sm font-medium text-gray-500 dark:text-gray-300 tabular-nums">
                             <span>Order Subtotal</span>
                             <span>{formatNaira(order.total_amount - (order.shipping_fee || 0))}</span>
                           </div>
-                          <div className="flex justify-between text-sm font-medium text-gray-500">
+                          <div className="flex justify-between text-sm font-medium text-gray-500 dark:text-gray-300 tabular-nums">
                             <span>Shipping{order.shipping_location ? ` (${order.shipping_location})` : ''}</span>
                             <span>{formatNaira(order.shipping_fee || 0)}</span>
                           </div>
                           {order.payment_method && (
-                            <div className="flex justify-between text-xs font-semibold text-gray-500">
+                            <div className="flex justify-between text-xs font-semibold text-gray-500 dark:text-gray-300">
                               <span>Payment</span>
-                              <span className="text-gray-800">{order.payment_method}</span>
+                              <span className="text-gray-800 dark:text-gray-100">{order.payment_method}</span>
                             </div>
                           )}
                           {order.payment_status && (
-                            <div className="flex justify-between text-xs font-semibold text-gray-600">
+                            <div className="flex justify-between text-xs font-semibold text-gray-600 dark:text-gray-300">
                               <span>Payment Status</span>
-                              <span className={order.payment_status === 'confirmed' ? 'text-green-700 font-bold' : 'text-amber-800 font-bold'}>
-                                {order.payment_status === 'confirmed' ? 'Confirmed' : 'Pending Verification'}
+                              <span className={isPaid ? 'text-green-700 dark:text-green-400 font-bold' : 'text-amber-800 dark:text-amber-300 font-bold'}>
+                                {isPaid ? 'Confirmed' : 'Pending Verification'}
                               </span>
                             </div>
                           )}
                           {order.payment_receipt_url && (
-                            <div className="flex items-center justify-between text-xs font-semibold text-gray-600 pt-1">
+                            <div className="flex items-center justify-between text-xs font-semibold text-gray-600 dark:text-gray-300 pt-1">
                               <span>Transfer Receipt</span>
                               <button
                                 type="button"
@@ -336,34 +678,60 @@ export function AccountOrders() {
                               </button>
                             </div>
                           )}
-                          {order.points_redeemed > 0 && (
-                            <div className="flex justify-between text-sm font-bold text-amber-600">
-                              <span>Points Redeemed</span>
-                              <span>-{order.points_redeemed}pts</span>
-                            </div>
-                          )}
                           {order.discount_code && (
                             <div className="flex justify-between text-sm font-bold text-rose-500">
                               <span>Voucher ({order.discount_code})</span>
                               <Zap className="w-3.5 h-3.5 inline ml-1 fill-rose-500" />
                             </div>
                           )}
-                          <div className="h-px bg-gray-200 my-2" />
+                          <div className="h-px bg-gray-200 dark:bg-gray-700 my-2" />
                           <div className="flex justify-between items-center">
-                            <span className="font-black text-gray-900">Order Total</span>
-                            <span className="text-xl font-black text-primary">{formatNaira(order.total_amount)}</span>
+                            <span className="font-black text-gray-900 dark:text-white">Order Total</span>
+                            <span className="text-xl font-black text-primary dark:text-blue-400 tabular-nums">{formatNaira(order.total_amount)}</span>
                           </div>
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between pt-6 border-t border-gray-50 gap-4">
+                    {/* Refund Request Status Banner (if already submitted) */}
+                    {refundReq && (
+                      <div className="mb-5 p-4 rounded-2xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 text-xs space-y-1">
+                        <div className="font-bold text-blue-950 dark:text-blue-100 flex flex-wrap items-center gap-2">
+                          <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span>
+                            Return / Refund Status: <strong className="uppercase">{refundReq.status.replace('_', ' ')}</strong>
+                          </span>
+                          {refundReq.approved_amount != null && (
+                            <span className="tabular-nums">&middot; Approved: {formatNaira(refundReq.approved_amount)}</span>
+                          )}
+                        </div>
+                        {refundReq.refund_reference && (
+                          <p className="text-blue-900 dark:text-blue-200">
+                            Transfer Ref: <strong>{refundReq.refund_reference}</strong>
+                          </p>
+                        )}
+                        {refundReq.admin_note && (
+                          <p className="text-blue-900 dark:text-blue-200">
+                            Store Note: {refundReq.admin_note}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Unpaid notice */}
+                    {!isPaid && !isPending && (
+                      <p className="mb-4 text-xs text-gray-600 dark:text-gray-400">
+                        Refund requests apply only after payment transfer has been verified and confirmed.
+                      </p>
+                    )}
+
+                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between pt-6 border-t border-gray-100 dark:border-gray-800 gap-4">
                       <Link
                         to={`/track-order?id=${order.id}`}
-                        className="inline-flex items-center text-xs font-bold text-primary hover:underline"
+                        className="inline-flex items-center text-xs font-bold text-primary dark:text-blue-400 hover:underline"
                       >
                         View Public Tracking Page
-                        <ExternalLink className="w-3 h-3 ml-1" />
+                        <ExternalLink className="w-3 h-3 ml-1" aria-hidden="true" />
                       </Link>
                       <div className="flex flex-wrap gap-3">
                         {isPending && (
@@ -382,7 +750,7 @@ export function AccountOrders() {
                                 totalAmount: order.total_amount,
                               },
                               (order.order_items || []).map((it: any) => ({
-                                name: it.product?.name || 'Item',
+                                name: it.product?.name || it.product_name || 'Item',
                                 quantity: it.quantity,
                                 unitPrice: it.unit_price,
                               }))
@@ -397,13 +765,25 @@ export function AccountOrders() {
                         )}
                         {isPending && (
                           <button
+                            type="button"
                             onClick={() => setCancelConfirm(order.id)}
-                            className="px-5 py-2 border border-red-200 text-red-600 rounded-xl text-xs font-bold hover:bg-red-50 transition-all"
+                            className="px-5 py-2 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 rounded-xl text-xs font-bold hover:bg-red-50 dark:hover:bg-red-950/40 transition-all"
                           >
                             Cancel Order
                           </button>
                         )}
+                        {isPaid && !refundReq && (
+                          <button
+                            type="button"
+                            onClick={() => openRefundModal(order)}
+                            className="px-5 py-2 border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 rounded-xl text-xs font-bold hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-all inline-flex items-center gap-1.5"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                            Request Return / Refund
+                          </button>
+                        )}
                         <button
+                          type="button"
                           onClick={() => handleRepurchase(order)}
                           className="px-6 py-2 bg-primary text-primary-foreground rounded-xl text-xs font-bold hover:bg-primary/90 transition-all flex items-center gap-2 shadow-sm"
                         >

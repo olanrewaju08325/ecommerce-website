@@ -17,7 +17,7 @@ import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import { Link } from 'react-router';
 import { formatNaira } from '../../../lib/utils';
 import { Product } from '../../data/products';
-import { ReviewRecord } from '../../../lib/api';
+import { ReviewRecord, type RefundRequestRecord } from '../../../lib/api';
 import { AdminView, adminCardClass, getOrderStatusBadge, safeFormatDate } from './adminShared';
 
 interface AdminOverviewPanelProps {
@@ -27,6 +27,7 @@ interface AdminOverviewPanelProps {
   subscribers: any[];
   customers: any[];
   reviews: ReviewRecord[];
+  refundRequests?: RefundRequestRecord[];
   revenueData: Array<{ date: string; amount: number }>;
   adminLogs: any[];
   onNavigate: (view: AdminView) => void;
@@ -39,6 +40,7 @@ export function AdminOverviewPanel({
   subscribers,
   customers,
   reviews,
+  refundRequests = [],
   revenueData,
   adminLogs,
   onNavigate,
@@ -52,6 +54,9 @@ export function AdminOverviewPanel({
   ).length;
   const unreadMessagesCount = messages.filter((m) => !m.is_read).length;
   const pendingReviewsCount = reviews.filter((r) => (r.status || 'pending') === 'pending').length;
+  const pendingRefundsCount = refundRequests.filter(
+    (r) => r.status === 'pending' || r.status === 'under_review'
+  ).length;
 
   const healthyStock = products.filter((p) => (p.stock_quantity ?? 0) > 5).length;
   const lowStock = products.filter((p) => (p.stock_quantity ?? 0) > 0 && (p.stock_quantity ?? 0) <= 5).length;
@@ -63,6 +68,11 @@ export function AdminOverviewPanel({
       label: `${pendingOrdersCount} pending order${pendingOrdersCount === 1 ? '' : 's'} to prepare`,
       view: 'orders' as AdminView,
       tone: 'amber',
+    },
+    pendingRefundsCount > 0 && {
+      label: `${pendingRefundsCount} return/refund request${pendingRefundsCount === 1 ? '' : 's'} to review`,
+      view: 'refunds' as AdminView,
+      tone: 'rose',
     },
     unconfirmedPaymentsCount > 0 && {
       label: `${unconfirmedPaymentsCount} payment${unconfirmedPaymentsCount === 1 ? '' : 's'} awaiting confirmation`,

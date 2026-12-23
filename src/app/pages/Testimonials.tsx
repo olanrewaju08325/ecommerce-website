@@ -53,6 +53,14 @@ export function Testimonials() {
 
     loadTestimonials();
 
+    const handleVisibilityRefresh = () => {
+      if (document.visibilityState === 'visible') {
+        loadTestimonials();
+      }
+    };
+    window.addEventListener('focus', loadTestimonials);
+    document.addEventListener('visibilitychange', handleVisibilityRefresh);
+
     const channel = supabase
       .channel('public-testimonials-realtime')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'reviews' }, () => {
@@ -61,6 +69,8 @@ export function Testimonials() {
       .subscribe();
 
     return () => {
+      window.removeEventListener('focus', loadTestimonials);
+      document.removeEventListener('visibilitychange', handleVisibilityRefresh);
       supabase.removeChannel(channel);
     };
   }, []);
