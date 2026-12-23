@@ -1219,7 +1219,7 @@ CREATE OR REPLACE FUNCTION public.create_order_secure(
   p_payment_method      TEXT DEFAULT NULL,
   p_payment_reference   TEXT DEFAULT NULL,
   p_payment_receipt_url TEXT DEFAULT NULL
-) RETURNS JSONB AS $$
+) RETURNS JSONB AS $lima_order$
 DECLARE
   v_order_id           UUID;
   v_item               RECORD;
@@ -1258,7 +1258,6 @@ BEGIN
     RAISE EXCEPTION 'One or more order fields exceed allowed length.';
   END IF;
 
-  -- Restrict uploaded receipt path to the authenticated customer's folder
   IF p_payment_receipt_url IS NOT NULL AND TRIM(p_payment_receipt_url) <> '' THEN
     IF NOT (
       p_payment_receipt_url LIKE (p_customer_id::text || '/%')
@@ -1268,7 +1267,6 @@ BEGIN
     END IF;
   END IF;
 
-  -- Authoritative shipping fee lookup when a shipping zone is selected
   IF p_shipping_zone_id IS NOT NULL THEN
     SELECT fee, name INTO v_shipping, v_zone_name
     FROM shipping_zones
@@ -1298,7 +1296,6 @@ BEGIN
     v_effective_redeemed := p_points_redeemed;
     v_points_val := v_effective_redeemed * COALESCE(v_points_rate, 1);
   ELSE
-    -- Loyalty points paused: force zero redemption
     v_effective_redeemed := 0;
     v_points_val := 0;
   END IF;
@@ -1403,7 +1400,6 @@ BEGIN
     FROM products WHERE id = v_item.id;
   END LOOP;
 
-  -- Only deduct/credit loyalty points when loyalty_enabled = 'true'
   IF v_loyalty_enabled = 'true' THEN
     IF v_effective_redeemed > 0 THEN
       INSERT INTO loyalty_transactions (user_id, order_id, type, points, description)
@@ -1427,14 +1423,14 @@ BEGIN
     'earned_points', v_earned_points
   );
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+$lima_order$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 REVOKE ALL ON FUNCTION public.create_order_secure(UUID, JSONB, TEXT, INTEGER, NUMERIC, TEXT, TEXT, TEXT, UUID, TEXT, TEXT, TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.create_order_secure(UUID, JSONB, TEXT, INTEGER, NUMERIC, TEXT, TEXT, TEXT, UUID, TEXT, TEXT, TEXT, TEXT) TO authenticated;
 
 -- 18B. Order Column Integrity Trigger, Stock Restore on Cancel Trigger, & cancel_order_secure()
 CREATE OR REPLACE FUNCTION public.protect_order_integrity()
-RETURNS trigger AS $$
+RETURNS trigger AS $lima_protect_order$
 BEGIN
   IF public.is_admin()
      OR current_user IN ('postgres', 'supabase_admin', 'service_role')
@@ -1442,7 +1438,6 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  -- Non-admins may only move their own pending order to cancelled
   IF NEW.customer_id IS DISTINCT FROM OLD.customer_id
      OR NEW.total_amount IS DISTINCT FROM OLD.total_amount
      OR NEW.discount_code IS DISTINCT FROM OLD.discount_code
@@ -1465,7 +1460,7 @@ BEGIN
 
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SET search_path = public;
+$lima_protect_order$ LANGUAGE plpgsql SET search_path = public;
 
 DROP TRIGGER IF EXISTS trg_protect_order_integrity ON public.orders;
 CREATE TRIGGER trg_protect_order_integrity
@@ -1473,7 +1468,7 @@ CREATE TRIGGER trg_protect_order_integrity
   FOR EACH ROW EXECUTE PROCEDURE public.protect_order_integrity();
 
 CREATE OR REPLACE FUNCTION public.restore_order_stock_on_cancel()
-RETURNS trigger AS $$
+RETURNS trigger AS $lima_restore_stock$
 BEGIN
   IF OLD.status IS DISTINCT FROM 'cancelled' AND NEW.status = 'cancelled' THEN
     UPDATE public.products p
@@ -1490,7 +1485,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+$lima_restore_stock$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 DROP TRIGGER IF EXISTS trg_restore_order_stock_on_cancel ON public.orders;
 CREATE TRIGGER trg_restore_order_stock_on_cancel
@@ -1505,7 +1500,7 @@ CREATE POLICY "orders_customer_update" ON public.orders
 
 DROP FUNCTION IF EXISTS public.cancel_order_secure(uuid);
 CREATE OR REPLACE FUNCTION public.cancel_order_secure(p_order_id uuid)
-RETURNS jsonb AS $$
+RETURNS jsonb AS $lima_cancel_order$
 DECLARE
   v_order public.orders%ROWTYPE;
 BEGIN
@@ -1541,7 +1536,7 @@ BEGIN
 
   RETURN jsonb_build_object('order_id', p_order_id, 'status', 'cancelled');
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+$lima_cancel_order$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 REVOKE ALL ON FUNCTION public.cancel_order_secure(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.cancel_order_secure(uuid) TO authenticated;
@@ -1568,7 +1563,6 @@ CREATE TABLE IF NOT EXISTS public.refund_requests (
   updated_at            timestamptz NOT NULL DEFAULT now()
 );
 
--- Prevents duplicate or double-refund claims on the same order
 CREATE UNIQUE INDEX IF NOT EXISTS idx_refund_requests_one_active_per_order
   ON public.refund_requests (order_id)
   WHERE status IN ('pending', 'under_review', 'approved', 'refunded');
@@ -1580,7 +1574,7 @@ CREATE INDEX IF NOT EXISTS idx_refund_requests_status_created
   ON public.refund_requests (status, created_at DESC);
 
 CREATE OR REPLACE FUNCTION public.protect_refund_request_integrity()
-RETURNS trigger AS $$
+RETURNS trigger AS $lima_protect_refund$
 BEGIN
   IF NEW.approved_amount IS NOT NULL AND NEW.approved_amount > NEW.requested_amount THEN
     RAISE EXCEPTION 'Approved refund amount cannot exceed the verified order total (%).', NEW.requested_amount;
@@ -1588,7 +1582,7 @@ BEGIN
   NEW.updated_at := now();
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SET search_path = public;
+$lima_protect_refund$ LANGUAGE plpgsql SET search_path = public;
 
 DROP TRIGGER IF EXISTS trg_protect_refund_request_integrity ON public.refund_requests;
 CREATE TRIGGER trg_protect_refund_request_integrity
@@ -1617,7 +1611,7 @@ CREATE OR REPLACE FUNCTION public.submit_refund_request_secure(
   p_bank_name             text DEFAULT NULL,
   p_account_number        text DEFAULT NULL,
   p_account_name          text DEFAULT NULL
-) RETURNS public.refund_requests AS $$
+) RETURNS public.refund_requests AS $lima_submit_refund$
 DECLARE
   v_order public.orders%ROWTYPE;
   v_row   public.refund_requests%ROWTYPE;
@@ -1713,7 +1707,7 @@ BEGIN
 
   RETURN v_row;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+$lima_submit_refund$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 REVOKE ALL ON FUNCTION public.submit_refund_request_secure(uuid, text, text, text, text, text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.submit_refund_request_secure(uuid, text, text, text, text, text, text, text) TO authenticated;
@@ -1759,7 +1753,7 @@ CREATE POLICY "return_evidence_admin_all" ON storage.objects
 -- 18D. Optional Admin Helper: Expire Unpaid Pending Orders Older Than N Hours
 DROP FUNCTION IF EXISTS public.auto_cancel_stale_unpaid_orders(integer);
 CREATE OR REPLACE FUNCTION public.auto_cancel_stale_unpaid_orders(p_hours integer DEFAULT 24)
-RETURNS integer AS $$
+RETURNS integer AS $lima_auto_cancel$
 DECLARE
   v_count integer := 0;
 BEGIN
@@ -1782,7 +1776,7 @@ BEGIN
 
   RETURN v_count;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+$lima_auto_cancel$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 REVOKE ALL ON FUNCTION public.auto_cancel_stale_unpaid_orders(integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.auto_cancel_stale_unpaid_orders(integer) TO authenticated;
