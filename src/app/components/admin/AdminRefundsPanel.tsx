@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { formatNaira } from '../../../lib/utils';
+import { formatNaira, formatOrderCode } from '../../../lib/utils';
 import {
   getSignedEvidenceUrl,
   type RefundRequestRecord,
@@ -111,6 +111,7 @@ export function AdminRefundsPanel({
       if (!matchesStatus) return false;
       if (!q) return true;
       return (
+        formatOrderCode(r.order, r.order_id).toLowerCase().includes(q) ||
         String(r.order_id || '').toLowerCase().includes(q) ||
         String(r.order?.customer_name || '').toLowerCase().includes(q) ||
         String(r.order?.customer_phone || '').toLowerCase().includes(q) ||
@@ -318,7 +319,7 @@ export function AdminRefundsPanel({
             const badge = getRefundBadge(req.status);
             const draft = getDraft(req);
             const isBusy = busyId === req.id;
-            const orderShort = `#${String(req.order_id || '').slice(0, 8).toUpperCase()}`;
+            const orderShort = formatOrderCode(req.order, req.order_id);
             const orderPaid = req.order?.payment_status === 'confirmed';
 
             return (

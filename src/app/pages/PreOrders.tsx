@@ -21,7 +21,7 @@ import {
 } from '../../lib/api';
 import { Product } from '../data/products';
 import { useAuth } from '../context/AuthContext';
-import { formatNaira } from '../../lib/utils';
+import { formatNaira, formatOrderCode } from '../../lib/utils';
 import { safeImageSrc } from '../../lib/security';
 import { setMetaTags } from '../../lib/seo';
 import { supabase } from '../../lib/supabase';
@@ -596,10 +596,10 @@ export function PreOrders() {
                       {claim.status === 'confirmed' ? 'Payment Confirmed' : 'Payment Submitted'}
                     </span>
                     <Link
-                      to={`/track-order?id=${claim.order_id}`}
-                      className="text-xs font-bold text-primary dark:text-blue-400 hover:underline whitespace-nowrap"
+                      to={`/track-order?id=${encodeURIComponent(formatOrderCode(claim.order, claim.order_id))}`}
+                      className="text-xs font-bold text-primary dark:text-blue-400 hover:underline whitespace-nowrap tabular-nums"
                     >
-                      Track #{String(claim.order_id || '').slice(0, 8).toUpperCase()}
+                      Track {formatOrderCode(claim.order, claim.order_id)}
                     </Link>
                   </div>
                 </div>

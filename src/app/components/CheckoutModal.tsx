@@ -32,7 +32,7 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import { WhatsAppIcon } from './WhatsAppIcon';
-import { formatNaira, validateNigerianPhone } from '../../lib/utils';
+import { formatNaira, validateNigerianPhone, formatOrderCode } from '../../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface CheckoutModalProps {
@@ -77,6 +77,7 @@ export function CheckoutModal({
   const [receiptPreview, setReceiptPreview] = useState<string>('');
   const [completedOrder, setCompletedOrder] = useState<{
     id: string;
+    trackingNumber: string;
     total: number;
     whatsappUrl: string;
     hasReceipt: boolean;
@@ -207,6 +208,7 @@ export function CheckoutModal({
       };
 
       const order = await createOrder(orderData, cartItems);
+      const trackingNumber = formatOrderCode(order.tracking_number, order.id);
       const serverTotal = typeof order.total_amount === 'number' ? order.total_amount : finalTotal;
       const serverShipping = typeof order.shipping_fee === 'number' ? order.shipping_fee : shippingFee;
       const serverLocation = order.shipping_location || shippingLocation;
@@ -215,6 +217,7 @@ export function CheckoutModal({
         settings.whatsapp_number,
         {
           id: order.id,
+          trackingNumber,
           customerName: name.trim(),
           customerPhone: phone.trim(),
           shippingLocation: serverLocation,
@@ -243,8 +246,14 @@ export function CheckoutModal({
 
       clearCart();
       refreshProfile();
-      setCompletedOrder({ id: order.id, total: serverTotal, whatsappUrl, hasReceipt: Boolean(receiptPath) });
-      toast.success('Order placed! Save your order number below.');
+      setCompletedOrder({
+        id: order.id,
+        trackingNumber,
+        total: serverTotal,
+        whatsappUrl,
+        hasReceipt: Boolean(receiptPath),
+      });
+      toast.success(`Order ${trackingNumber} placed! Save your tracking number below.`);
     } catch (error: any) {
       console.error(error);
       toast.error(error?.message || 'Could not place order. Please retry.');
@@ -312,34 +321,21 @@ export function CheckoutModal({
                 </p>
               </div>
 
-              {/* Prominent Copyable Order Number Box */}
+              {/* Prominent Copyable Tracking Number Box */}
               <div className="bg-slate-950 text-white rounded-2xl p-4 text-left space-y-3 border border-slate-800">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <div className="text-[10px] font-bold uppercase tracking-widest text-slate-300">Order Number</div>
-                    <div className="text-2xl font-black tracking-wider text-white">
-                      #{completedOrder.id.slice(0, 8).toUpperCase()}
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-slate-300">Tracking Number</div>
+                    <div className="text-2xl font-black tracking-wider text-white tabular-nums">
+                      {completedOrder.trackingNumber}
                     </div>
                   </div>
                   <button
                     type="button"
-                    onClick={() => copyText(`#${completedOrder.id.slice(0, 8).toUpperCase()}`, 'Order number')}
+                    onClick={() => copyText(completedOrder.trackingNumber, 'Tracking number')}
                     className="px-3.5 py-2 bg-white text-slate-950 hover:bg-blue-100 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shrink-0"
                   >
                     <Copy className="w-3.5 h-3.5" aria-hidden="true" /> Copy
-                  </button>
-                </div>
-                <div className="pt-2.5 border-t border-slate-800 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">Full Tracking ID</div>
-                    <div className="text-xs font-mono text-slate-100 truncate">{completedOrder.id}</div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => copyText(completedOrder.id, 'Tracking ID')}
-                    className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 shrink-0"
-                  >
-                    <Copy className="w-3 h-3" aria-hidden="true" /> Copy ID
                   </button>
                 </div>
               </div>
@@ -352,7 +348,7 @@ export function CheckoutModal({
               )}
 
               <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 rounded-2xl p-3.5 text-left text-xs text-emerald-900 dark:text-emerald-200 leading-relaxed">
-                Keep your Order Number above to track your delivery anytime. Tap below to send your pre-written confirmation to us on WhatsApp.
+                Keep your Tracking Number above to track your delivery anytime. Tap below to send your pre-written confirmation to us on WhatsApp.
               </div>
               <div className="space-y-2.5">
                 <a
@@ -369,7 +365,7 @@ export function CheckoutModal({
                     type="button"
                     onClick={() => {
                       onClose();
-                      navigate(`/track-order?id=${completedOrder.id}`);
+                      navigate(`/track-order?id=${encodeURIComponent(completedOrder.trackingNumber)}`);
                     }}
                     className="py-3 bg-primary text-primary-foreground rounded-2xl font-bold text-xs hover:bg-primary/90 transition-all"
                   >

@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { Product } from '../app/data/products';
 import { validateImageUpload, sanitizeStorageFileName, sanitizeWhatsAppNumber } from './security';
+import { formatOrderCode } from './utils';
 
 export interface FetchProductsOptions {
   category?: string | null;
@@ -144,14 +145,26 @@ export async function createOrder(orderData: any, items: any[]) {
 
   const result = (Array.isArray(data) ? data[0] : data) as {
     order_id: string;
+    tracking_number?: string;
     total_amount: number;
     shipping_fee?: number;
     shipping_location?: string;
     earned_points: number;
   };
 
+  let trackingNumber = result.tracking_number;
+  if (!trackingNumber && result.order_id) {
+    const { data: ordRow } = await supabase
+      .from('orders')
+      .select('tracking_number')
+      .eq('id', result.order_id)
+      .maybeSingle();
+    if (ordRow?.tracking_number) trackingNumber = ordRow.tracking_number;
+  }
+
   return {
     id: result.order_id,
+    tracking_number: trackingNumber || formatOrderCode(result.order_id),
     total_amount: result.total_amount,
     shipping_fee: result.shipping_fee,
     shipping_location: result.shipping_location,
@@ -253,22 +266,31 @@ export async function updateOrderAdminNote(id: string, adminNote: string) {
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SHORT_REF_REGEX = /^[0-9a-f]{8,}$/i;
+const LI_TRACKING_REGEX = /^LI[0-9]{4}$/i;
 
 export function normalizeOrderRef(raw: string): string {
-  return (raw || '')
-    .trim()
+  const trimmed = (raw || '').trim();
+  const compactUpper = trimmed.toUpperCase().replace(/[\s#-]+/g, '');
+  if (LI_TRACKING_REGEX.test(compactUpper)) {
+    return compactUpper;
+  }
+  return trimmed
     .replace(/^(ord[-\s]?|#|\s)+/i, '')
     .trim();
 }
 
-// Public non-PII tracking via SECURITY DEFINER RPC (supports full UUID or 8+ char #code)
+// Public non-PII tracking via SECURITY DEFINER RPC (supports LI#### tracking numbers, full UUID or 8+ hex chars)
 export async function trackOrder(orderRef: string) {
   const cleaned = normalizeOrderRef(orderRef);
-  if (!UUID_REGEX.test(cleaned) && !SHORT_REF_REGEX.test(cleaned)) {
+  if (
+    !LI_TRACKING_REGEX.test(cleaned) &&
+    !UUID_REGEX.test(cleaned) &&
+    !SHORT_REF_REGEX.test(cleaned)
+  ) {
     return null;
   }
 
-  // Try enhanced RPC first (supports both short codes and full UUIDs)
+  // Try enhanced RPC first (supports LI####, short codes, and full UUIDs)
   const { data: refData, error: refError } = await supabase.rpc('track_order_by_ref', {
     p_ref: cleaned,
   });
@@ -278,7 +300,7 @@ export async function trackOrder(orderRef: string) {
     return refData ?? null;
   }
 
-  // Graceful fallback to original UUID-only RPC if Section 15 SQL hasn't been run yet
+  // Graceful fallback to original UUID-only RPC
   if (UUID_REGEX.test(cleaned)) {
     const { data, error } = await supabase.rpc('track_order_public', {
       p_order_id: cleaned,
@@ -814,6 +836,7 @@ export function buildWhatsAppOrderUrl(
   whatsappNumber: string,
   order: {
     id: string;
+    trackingNumber?: string | null;
     customerName?: string;
     customerPhone?: string;
     shippingLocation?: string;
@@ -829,6 +852,7 @@ export function buildWhatsAppOrderUrl(
   items: Array<{ name: string; quantity: number; unitPrice?: number }>
 ) {
   const cleanPhone = sanitizeWhatsAppNumber(whatsappNumber);
+  const trackingCode = formatOrderCode(order.trackingNumber, order.id);
   const itemsText = items
     .map((item) =>
       item.unitPrice != null
@@ -841,7 +865,7 @@ export function buildWhatsAppOrderUrl(
     `Hello Lima Essential Variety Store!`,
     `I just placed an order on your website and would like to confirm it.`,
     ``,
-    `*Order ID:* #${order.id.slice(0, 8).toUpperCase()}`,
+    `*Tracking Number:* ${trackingCode}`,
     order.customerName ? `*Name:* ${order.customerName}` : null,
     order.customerPhone ? `*Phone:* ${order.customerPhone}` : null,
     order.shippingLocation ? `*Delivery Location:* ${order.shippingLocation}` : null,
@@ -858,7 +882,7 @@ export function buildWhatsAppOrderUrl(
     ``,
     order.paymentMethod ? `*Payment Method:* ${order.paymentMethod}` : null,
     order.paymentReference ? `*Transfer Ref / Sender:* ${order.paymentReference}` : null,
-    typeof window !== 'undefined' ? `*Track Order:* ${window.location.origin}/track-order?id=${order.id}` : null,
+    typeof window !== 'undefined' ? `*Track Order:* ${window.location.origin}/track-order?id=${encodeURIComponent(trackingCode)}` : null,
     ``,
     `Please confirm receipt of my order and share delivery update. Thank you!`,
   ].filter((line) => line !== null);
@@ -902,6 +926,7 @@ export interface RefundRequestRecord {
   updated_at?: string;
   order?: {
     id: string;
+    tracking_number?: string | null;
     total_amount: number;
     payment_status?: string;
     status?: string;
@@ -1003,7 +1028,7 @@ export async function fetchAllRefundRequests(): Promise<RefundRequestRecord[]> {
       .from('refund_requests')
       .select(
         withJoin
-          ? '*, order:orders(id, total_amount, payment_status, status, customer_name, customer_phone, payment_reference, shipping_location, created_at)'
+          ? '*, order:orders(id, tracking_number, total_amount, payment_status, status, customer_name, customer_phone, payment_reference, shipping_location, created_at)'
           : '*'
       )
       .order('created_at', { ascending: false });
@@ -1092,6 +1117,7 @@ export interface PreorderClaimRecord {
   } | null;
   order?: {
     id: string;
+    tracking_number?: string | null;
     status?: string;
     payment_status?: string;
     total_amount?: number;
@@ -1147,6 +1173,7 @@ export async function completePreorderCheckout(params: {
   paymentReceiptUrl?: string | null;
 }): Promise<{
   order_id: string;
+  tracking_number?: string;
   claim_id: string;
   total_amount: number;
   shipping_fee: number;
@@ -1168,11 +1195,20 @@ export async function completePreorderCheckout(params: {
   if (error) throw error;
   const result = (Array.isArray(data) ? data[0] : data) as {
     order_id: string;
+    tracking_number?: string;
     claim_id: string;
     total_amount: number;
     shipping_fee: number;
     shipping_location: string;
   };
+  if (!result.tracking_number && result.order_id) {
+    const { data: ordRow } = await supabase
+      .from('orders')
+      .select('tracking_number')
+      .eq('id', result.order_id)
+      .maybeSingle();
+    if (ordRow?.tracking_number) result.tracking_number = ordRow.tracking_number;
+  }
   return result;
 }
 
@@ -1190,7 +1226,7 @@ export async function fetchMyPreorderClaims(userId: string): Promise<PreorderCla
       .from('preorder_claims')
       .select(
         withJoins
-          ? '*, product:products(id, name, image_url, price, sale_price, preorder_release_date, stock_quantity), order:orders(id, status, payment_status, total_amount, shipping_fee, shipping_location, customer_name, customer_phone, delivery_address, payment_method, payment_reference, payment_receipt_url)'
+          ? '*, product:products(id, name, image_url, price, sale_price, preorder_release_date, stock_quantity), order:orders(id, tracking_number, status, payment_status, total_amount, shipping_fee, shipping_location, customer_name, customer_phone, delivery_address, payment_method, payment_reference, payment_receipt_url)'
           : '*'
       )
       .eq('customer_id', userId)
@@ -1213,7 +1249,7 @@ export async function fetchAllPreorderClaims(): Promise<PreorderClaimRecord[]> {
       .from('preorder_claims')
       .select(
         withJoins
-          ? '*, product:products(id, name, image_url, price, sale_price, preorder_release_date, stock_quantity), order:orders(id, status, payment_status, total_amount, shipping_fee, shipping_location, customer_name, customer_phone, delivery_address, payment_method, payment_reference, payment_receipt_url)'
+          ? '*, product:products(id, name, image_url, price, sale_price, preorder_release_date, stock_quantity), order:orders(id, tracking_number, status, payment_status, total_amount, shipping_fee, shipping_location, customer_name, customer_phone, delivery_address, payment_method, payment_reference, payment_receipt_url)'
           : '*'
       )
       .order('claimed_at', { ascending: true });

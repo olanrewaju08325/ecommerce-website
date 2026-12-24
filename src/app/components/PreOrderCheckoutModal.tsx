@@ -15,7 +15,7 @@ import {
   type PreorderClaimRecord,
 } from '../../lib/api';
 import { validateImageUpload, safeImageSrc } from '../../lib/security';
-import { formatNaira, validateNigerianPhone } from '../../lib/utils';
+import { formatNaira, validateNigerianPhone, formatOrderCode } from '../../lib/utils';
 import { toast } from 'sonner';
 import confetti from 'canvas-confetti';
 import { useNavigate } from 'react-router';
@@ -106,6 +106,7 @@ export function PreOrderCheckoutModal({
 
   const [completedInfo, setCompletedInfo] = useState<{
     orderId: string;
+    trackingNumber: string;
     total: number;
     whatsappUrl: string;
     hasReceipt: boolean;
@@ -246,6 +247,7 @@ export function PreOrderCheckoutModal({
         paymentReceiptUrl: receiptPath,
       });
 
+      const trackingNumber = formatOrderCode(res.tracking_number, res.order_id);
       const serverTotal = Number(res.total_amount ?? finalTotal);
       const serverShipping = Number(res.shipping_fee ?? shippingFee);
       const serverLocation = res.shipping_location || shippingLocation;
@@ -254,6 +256,7 @@ export function PreOrderCheckoutModal({
         settings.whatsapp_number,
         {
           id: res.order_id,
+          trackingNumber,
           customerName: name.trim(),
           customerPhone: phone.trim(),
           shippingLocation: serverLocation,
@@ -281,6 +284,7 @@ export function PreOrderCheckoutModal({
 
       setCompletedInfo({
         orderId: res.order_id,
+        trackingNumber,
         total: serverTotal,
         whatsappUrl,
         hasReceipt: Boolean(receiptPath),
@@ -320,16 +324,16 @@ export function PreOrderCheckoutModal({
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
-                      Order Number
+                      Tracking Number
                     </div>
                     <div className="text-2xl font-black tracking-wider tabular-nums">
-                      #{completedInfo.orderId.slice(0, 8).toUpperCase()}
+                      {completedInfo.trackingNumber}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() =>
-                      copyText(`#${completedInfo.orderId.slice(0, 8).toUpperCase()}`, 'Order number')
+                      copyText(completedInfo.trackingNumber, 'Tracking number')
                     }
                     className="px-3.5 py-2 bg-white text-slate-950 hover:bg-blue-100 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 whitespace-nowrap"
                   >
@@ -365,7 +369,7 @@ export function PreOrderCheckoutModal({
                     type="button"
                     onClick={() => {
                       onClose();
-                      navigate(`/track-order?id=${completedInfo.orderId}`);
+                      navigate(`/track-order?id=${encodeURIComponent(completedInfo.trackingNumber)}`);
                     }}
                     className="min-h-[44px] py-2.5 bg-primary text-primary-foreground rounded-2xl font-semibold text-xs hover:bg-primary/90"
                   >

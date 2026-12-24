@@ -5,6 +5,7 @@ import { trackOrder, normalizeOrderRef } from '../../lib/api';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { setMetaTags } from '../../lib/seo';
+import { formatOrderCode } from '../../lib/utils';
 
 function safeOrderDate(value?: string | null): string {
   if (!value) return 'Recently placed';
@@ -27,9 +28,10 @@ export function TrackOrder() {
     if (!trimmed) return;
 
     const normalized = normalizeOrderRef(trimmed);
-    if (normalized.length < 8) {
+    const isLiCode = /^LI[0-9]{4}$/i.test(normalized);
+    if (!isLiCode && normalized.length < 8) {
       setStatus(null);
-      setError('Please enter your Order Number (e.g. #1A2B3C4D) or full Tracking ID.');
+      setError('Please enter your Tracking Number (e.g. LI4829).');
       return;
     }
 
@@ -43,7 +45,7 @@ export function TrackOrder() {
         setStatus(data);
       } else {
         setError(
-          'Order not found. Double-check your Order Number (#XXXXXXXX) or paste the full Tracking ID from your Order History.'
+          'Order not found. Double-check your Tracking Number (e.g. LI4829) from your confirmation screen or Order History.'
         );
       }
     } catch {
@@ -94,7 +96,7 @@ export function TrackOrder() {
         )
       : -1;
 
-  const shortCode = status?.id ? `#${String(status.id).slice(0, 8).toUpperCase()}` : '';
+  const trackingCode = status ? formatOrderCode(status) : '';
 
   return (
     <div className="min-h-[80vh] bg-gray-50 dark:bg-gray-950 flex flex-col items-center justify-center px-4 py-10 sm:py-16 overflow-x-clip">
@@ -106,7 +108,7 @@ export function TrackOrder() {
             Track Your Package
           </h1>
           <p className="text-sm text-primary-foreground/90 font-medium max-w-md mx-auto">
-            Enter your Order Number (e.g. #1A2B3C4D) or full Tracking ID for live updates.
+            Enter your Lima Essential Tracking Number (e.g. LI4829) for live delivery updates.
           </p>
         </div>
 
@@ -115,12 +117,12 @@ export function TrackOrder() {
           <form onSubmit={handleTrack} className="flex flex-col sm:flex-row gap-3 mb-7 sm:mb-9">
             <div className="relative flex-1 min-w-0">
               <label htmlFor="track-order-input" className="sr-only">
-                Order Number or Tracking ID
+                Tracking Number
               </label>
               <input
                 id="track-order-input"
                 type="text"
-                placeholder="#1A2B3C4D or full Tracking ID"
+                placeholder="e.g. LI4829"
                 value={orderId}
                 onChange={(e) => setOrderId(e.target.value)}
                 className="w-full min-w-0 pl-11 pr-4 py-3.5 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white placeholder:text-gray-500 dark:placeholder:text-gray-400 border border-gray-300 dark:border-gray-700 rounded-2xl focus:bg-white dark:focus:bg-gray-950 focus:ring-2 focus:ring-primary/30 transition-all outline-none text-sm font-semibold"
@@ -153,15 +155,15 @@ export function TrackOrder() {
             <div className="space-y-8">
               {/* Summary Header */}
               <div className="flex flex-col items-center text-center pb-6 border-b border-gray-200 dark:border-gray-800 space-y-2">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gray-100 dark:bg-gray-800 text-xs font-extrabold text-gray-800 dark:text-gray-200">
-                  <span>Order {shortCode}</span>
+                <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-gray-100 dark:bg-gray-800 text-xs font-extrabold text-gray-800 dark:text-gray-200 tabular-nums">
+                  <span>Tracking {trackingCode}</span>
                   <button
                     type="button"
-                    aria-label="Copy order number"
+                    aria-label="Copy tracking number"
                     onClick={() =>
                       navigator.clipboard
-                        ?.writeText(status.id)
-                        .then(() => toast.success('Tracking ID copied!'))
+                        ?.writeText(trackingCode)
+                        .then(() => toast.success(`Copied ${trackingCode}`))
                     }
                     className="p-0.5 hover:text-primary"
                   >
@@ -276,7 +278,7 @@ export function TrackOrder() {
 
           {!status && !error && !loading && (
             <p className="text-center text-xs sm:text-sm text-gray-600 dark:text-gray-400 font-medium">
-              Tip: You can copy your Order Number from your confirmation screen, WhatsApp message, or{' '}
+              Tip: You can copy your Tracking Number (starts with LI) from your confirmation screen, WhatsApp message, or{' '}
               <Link to="/account/orders" className="text-primary dark:text-blue-400 font-bold hover:underline">
                 Order History
               </Link>

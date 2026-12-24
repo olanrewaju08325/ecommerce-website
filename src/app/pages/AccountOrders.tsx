@@ -15,7 +15,7 @@ import {
   type RefundResolutionType,
   type PreorderClaimRecord,
 } from '../../lib/api';
-import { formatNaira } from '../../lib/utils';
+import { formatNaira, formatOrderCode } from '../../lib/utils';
 import { validateImageUpload } from '../../lib/security';
 import {
   Package,
@@ -323,7 +323,7 @@ export function AccountOrders() {
                   Request Return or Refund
                 </h3>
                 <p className="text-xs text-gray-600 dark:text-gray-400 mt-0.5 tabular-nums">
-                  Order #{String(refundTargetOrder.id || '').slice(0, 8).toUpperCase()} &middot; Max Refundable: {formatNaira(refundTargetOrder.total_amount)}
+                  Order {formatOrderCode(refundTargetOrder)} &middot; Max Refundable: {formatNaira(refundTargetOrder.total_amount)}
                 </p>
               </div>
               <button
@@ -549,13 +549,14 @@ export function AccountOrders() {
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-gray-600 dark:text-gray-400 mb-0.5">
-                        <span className="truncate">Order #{String(order.id || '').slice(0, 8).toUpperCase()}</span>
+                        <span className="truncate tabular-nums">Order {formatOrderCode(order)}</span>
                         <button
                           type="button"
-                          aria-label={`Copy order number ${String(order.id || '').slice(0, 8).toUpperCase()}`}
+                          aria-label={`Copy tracking number ${formatOrderCode(order)}`}
                           onClick={(e) => {
                             e.stopPropagation();
-                            navigator.clipboard?.writeText(order.id).then(() => toast.success('Full order ID copied!'));
+                            const code = formatOrderCode(order);
+                            navigator.clipboard?.writeText(code).then(() => toast.success(`Copied ${code}`));
                           }}
                           className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300 hover:text-primary shrink-0"
                         >
@@ -747,7 +748,7 @@ export function AccountOrders() {
 
                     <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between pt-6 border-t border-gray-100 dark:border-gray-800 gap-4">
                       <Link
-                        to={`/track-order?id=${order.id}`}
+                        to={`/track-order?id=${encodeURIComponent(formatOrderCode(order))}`}
                         className="inline-flex items-center text-xs font-bold text-primary dark:text-blue-400 hover:underline"
                       >
                         View Public Tracking Page
@@ -769,6 +770,7 @@ export function AccountOrders() {
                               settings.whatsapp_number,
                               {
                                 id: order.id,
+                                trackingNumber: order.tracking_number,
                                 customerName: order.customer_name,
                                 customerPhone: order.customer_phone,
                                 shippingLocation: order.shipping_location,

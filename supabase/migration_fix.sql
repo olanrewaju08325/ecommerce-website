@@ -2069,11 +2069,12 @@ CREATE OR REPLACE FUNCTION public.complete_preorder_checkout_secure(
   p_payment_receipt_url text DEFAULT NULL
 ) RETURNS jsonb AS $lima_po_finish$
 DECLARE
-  v_user_id   uuid := auth.uid();
-  v_claim     public.preorder_claims%ROWTYPE;
-  v_shipping  numeric := GREATEST(COALESCE(p_shipping_fee, 0), 0);
-  v_zone_name text := COALESCE(NULLIF(TRIM(p_shipping_location), ''), 'Berger');
-  v_total     numeric;
+  v_user_id         uuid := auth.uid();
+  v_claim           public.preorder_claims%ROWTYPE;
+  v_shipping        numeric := GREATEST(COALESCE(p_shipping_fee, 0), 0);
+  v_zone_name       text := COALESCE(NULLIF(TRIM(p_shipping_location), ''), 'Berger');
+  v_total           numeric;
+  v_tracking_number text;
 BEGIN
   IF v_user_id IS NULL THEN
     RAISE EXCEPTION 'Please sign in to complete your pre-order.';
@@ -2142,8 +2143,14 @@ BEGIN
     payment_method      = COALESCE(NULLIF(TRIM(p_payment_method), ''), 'Manual Bank Transfer'),
     payment_reference   = NULLIF(TRIM(p_payment_reference), ''),
     payment_receipt_url = NULLIF(TRIM(p_payment_receipt_url), ''),
-    whatsapp_sent       = true
-  WHERE id = v_claim.order_id;
+    whatsapp_sent       = true,
+    tracking_number     = CASE
+      WHEN UPPER(TRIM(COALESCE(tracking_number, ''))) ~ '^LI[0-9]{4}$'
+      THEN UPPER(TRIM(tracking_number))
+      ELSE public.generate_lima_tracking_number()
+    END
+  WHERE id = v_claim.order_id
+  RETURNING tracking_number INTO v_tracking_number;
 
   UPDATE public.preorder_claims
   SET status = 'payment_submitted', updated_at = clock_timestamp()
@@ -2151,6 +2158,7 @@ BEGIN
 
   RETURN jsonb_build_object(
     'order_id', v_claim.order_id,
+    'tracking_number', v_tracking_number,
     'claim_id', v_claim.id,
     'total_amount', v_total,
     'shipping_fee', v_shipping,
@@ -2249,6 +2257,7 @@ CREATE OR REPLACE FUNCTION public.create_order_secure(
 ) RETURNS JSONB AS $lima_order$
 DECLARE
   v_order_id           UUID;
+  v_tracking_number    TEXT;
   v_item               RECORD;
   v_unit_price         NUMERIC;
   v_product_stock      INTEGER;
@@ -2410,7 +2419,7 @@ BEGIN
     NULLIF(TRIM(p_payment_reference), ''), NULLIF(TRIM(p_payment_receipt_url), ''),
     'pending_verification', true
   )
-  RETURNING id INTO v_order_id;
+  RETURNING id, tracking_number INTO v_order_id, v_tracking_number;
 
   FOR v_item IN SELECT * FROM jsonb_to_recordset(p_items) AS x(id UUID, quantity INTEGER) LOOP
     INSERT INTO order_items (order_id, product_id, quantity, unit_price)
@@ -2435,7 +2444,7 @@ BEGIN
   IF v_loyalty_enabled = 'true' THEN
     IF v_effective_redeemed > 0 THEN
       INSERT INTO loyalty_transactions (user_id, order_id, type, points, description)
-      VALUES (p_customer_id, v_order_id, 'redeemed', -v_effective_redeemed, 'Redeemed on Order #' || left(v_order_id::text, 8));
+      VALUES (p_customer_id, v_order_id, 'redeemed', -v_effective_redeemed, 'Redeemed on Order ' || COALESCE(v_tracking_number, left(v_order_id::text, 8)));
 
       PERFORM set_config('app.allow_points_update', 'true', true);
       UPDATE profiles
@@ -2449,6 +2458,7 @@ BEGIN
 
   RETURN jsonb_build_object(
     'order_id', v_order_id,
+    'tracking_number', v_tracking_number,
     'total_amount', v_final_total,
     'shipping_fee', v_shipping,
     'shipping_location', v_zone_name,
@@ -3174,6 +3184,175 @@ EXCEPTION WHEN OTHERS THEN NULL;
 END $lima_rt20$;
 
 NOTIFY pgrst, 'reload schema';
+
+-- ============================================================
+-- 21. STORE-BRANDED TRACKING NUMBERS (LI + STRICTLY 4 DIGITS)
+-- Example: LI4829 (No hashtag, automatic on every order)
+-- ============================================================
+
+-- 21A. Ensure tracking_number & updated_at columns + unique index
+ALTER TABLE public.orders
+  ADD COLUMN IF NOT EXISTS tracking_number text,
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_tracking_number
+  ON public.orders (tracking_number)
+  WHERE tracking_number IS NOT NULL;
+
+-- 21B. 4-digit generator + BEFORE INSERT trigger
+CREATE OR REPLACE FUNCTION public.generate_lima_tracking_number()
+RETURNS text AS $lima_gen_trk$
+DECLARE
+  v_code  text;
+  v_tries integer := 0;
+BEGIN
+  LOOP
+    v_tries := v_tries + 1;
+    IF v_tries <= 100 THEN
+      v_code := 'LI' || lpad((floor(random() * 9000) + 1000)::int::text, 4, '0');
+    ELSE
+      v_code := 'LI' || lpad(floor(random() * 10000)::int::text, 4, '0');
+    END IF;
+    EXIT WHEN NOT EXISTS (SELECT 1 FROM public.orders WHERE tracking_number = v_code);
+    IF v_tries >= 500 THEN
+      RAISE EXCEPTION 'Unable to allocate unique 4-digit tracking code.';
+    END IF;
+  END LOOP;
+  RETURN v_code;
+END;
+$lima_gen_trk$ LANGUAGE plpgsql VOLATILE SET search_path = public;
+
+CREATE OR REPLACE FUNCTION public.set_order_tracking_number()
+RETURNS trigger AS $lima_set_trk$
+BEGIN
+  IF NEW.tracking_number IS NULL OR UPPER(TRIM(NEW.tracking_number)) !~ '^LI[0-9]{4}$' THEN
+    NEW.tracking_number := public.generate_lima_tracking_number();
+  ELSE
+    NEW.tracking_number := UPPER(TRIM(NEW.tracking_number));
+  END IF;
+  RETURN NEW;
+END;
+$lima_set_trk$ LANGUAGE plpgsql SET search_path = public;
+
+DROP TRIGGER IF EXISTS trg_set_order_tracking_number ON public.orders;
+CREATE TRIGGER trg_set_order_tracking_number
+  BEFORE INSERT ON public.orders
+  FOR EACH ROW EXECUTE PROCEDURE public.set_order_tracking_number();
+
+-- 21C. Protect tracking_number from customer edits + backfill 4-digit LI codes
+CREATE OR REPLACE FUNCTION public.protect_order_integrity()
+RETURNS trigger AS $lima_protect_order$
+BEGIN
+  NEW.updated_at := now();
+
+  IF public.is_admin()
+     OR current_user IN ('postgres', 'supabase_admin', 'service_role')
+     OR COALESCE(current_setting('app.allow_order_mutation', true), '') = 'true' THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.customer_id IS DISTINCT FROM OLD.customer_id
+     OR NEW.tracking_number IS DISTINCT FROM OLD.tracking_number
+     OR NEW.total_amount IS DISTINCT FROM OLD.total_amount
+     OR NEW.discount_code IS DISTINCT FROM OLD.discount_code
+     OR NEW.points_redeemed IS DISTINCT FROM OLD.points_redeemed
+     OR NEW.shipping_fee IS DISTINCT FROM OLD.shipping_fee
+     OR NEW.shipping_location IS DISTINCT FROM OLD.shipping_location
+     OR NEW.payment_method IS DISTINCT FROM OLD.payment_method
+     OR NEW.payment_reference IS DISTINCT FROM OLD.payment_reference
+     OR NEW.payment_receipt_url IS DISTINCT FROM OLD.payment_receipt_url
+     OR NEW.payment_status IS DISTINCT FROM OLD.payment_status
+     OR NEW.admin_note IS DISTINCT FROM OLD.admin_note THEN
+    RAISE EXCEPTION 'Protected order fields cannot be modified.';
+  END IF;
+
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    IF NOT (OLD.status = 'pending' AND NEW.status = 'cancelled') THEN
+      RAISE EXCEPTION 'Only pending orders can be cancelled.';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$lima_protect_order$ LANGUAGE plpgsql SET search_path = public;
+
+UPDATE public.orders
+SET tracking_number = public.generate_lima_tracking_number()
+WHERE tracking_number IS NULL OR tracking_number !~ '^LI[0-9]{4}$';
+
+-- 21D. Update Public Order Tracking RPCs for LI + 4 digits
+DROP FUNCTION IF EXISTS public.track_order_public(uuid);
+CREATE OR REPLACE FUNCTION public.track_order_public(p_order_id uuid)
+RETURNS TABLE (
+  id                uuid,
+  tracking_number   text,
+  status            text,
+  payment_status    text,
+  shipping_location text,
+  created_at        timestamptz
+) AS $lima_trk_pub$
+BEGIN
+  RETURN QUERY
+  SELECT o.id, o.tracking_number, o.status, o.payment_status, o.shipping_location, o.created_at
+  FROM public.orders o
+  WHERE o.id = p_order_id;
+END;
+$lima_trk_pub$ LANGUAGE plpgsql SECURITY DEFINER STABLE SET search_path = public;
+GRANT EXECUTE ON FUNCTION public.track_order_public(uuid) TO anon, authenticated;
+
+DROP FUNCTION IF EXISTS public.track_order_by_ref(text);
+CREATE OR REPLACE FUNCTION public.track_order_by_ref(p_ref text)
+RETURNS TABLE (
+  id                uuid,
+  tracking_number   text,
+  status            text,
+  payment_status    text,
+  shipping_location text,
+  created_at        timestamptz
+) AS $lima_trk_ref$
+DECLARE
+  v_raw      text;
+  v_li_clean text;
+  v_hex      text;
+BEGIN
+  v_raw := TRIM(COALESCE(p_ref, ''));
+  v_li_clean := UPPER(REGEXP_REPLACE(v_raw, '[\s#-]+', '', 'g'));
+
+  IF v_li_clean ~ '^LI[0-9]{4}$' THEN
+    RETURN QUERY
+    SELECT o.id, o.tracking_number, o.status, o.payment_status, o.shipping_location, o.created_at
+    FROM public.orders o
+    WHERE UPPER(o.tracking_number) = v_li_clean
+    LIMIT 1;
+    RETURN;
+  END IF;
+
+  v_hex := LOWER(TRIM(REGEXP_REPLACE(v_raw, '^(ord[-\s]?|#|\s)+', '', 'i')));
+
+  IF v_hex ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+    RETURN QUERY
+    SELECT o.id, o.tracking_number, o.status, o.payment_status, o.shipping_location, o.created_at
+    FROM public.orders o
+    WHERE o.id = v_hex::uuid
+    LIMIT 1;
+    RETURN;
+  ELSIF v_hex ~ '^[0-9a-f]{8,}$' THEN
+    RETURN QUERY
+    SELECT o.id, o.tracking_number, o.status, o.payment_status, o.shipping_location, o.created_at
+    FROM public.orders o
+    WHERE LOWER(o.id::text) LIKE v_hex || '%'
+    ORDER BY o.created_at DESC
+    LIMIT 1;
+    RETURN;
+  END IF;
+
+  RETURN;
+END;
+$lima_trk_ref$ LANGUAGE plpgsql SECURITY DEFINER STABLE SET search_path = public;
+GRANT EXECUTE ON FUNCTION public.track_order_by_ref(text) TO anon, authenticated;
+
+NOTIFY pgrst, 'reload schema';
+
 
 
 

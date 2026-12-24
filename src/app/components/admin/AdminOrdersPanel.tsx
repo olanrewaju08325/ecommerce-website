@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { WhatsAppIcon } from '../WhatsAppIcon';
-import { formatNaira } from '../../../lib/utils';
+import { formatNaira, formatOrderCode } from '../../../lib/utils';
 import { sanitizeWhatsAppNumber, safeImageSrc } from '../../../lib/security';
 import {
   adminCardClass,
@@ -70,10 +70,10 @@ export function AdminOrdersPanel({
 
       if (!q) return true;
       const orderRef = String(ord.id || '').toLowerCase();
-      const shortCode = `ord-${orderRef.slice(0, 8)}`;
+      const trackingCode = formatOrderCode(ord).toLowerCase();
       return (
+        trackingCode.includes(q) ||
         orderRef.includes(q) ||
-        shortCode.includes(q) ||
         String(ord.customer_name || '').toLowerCase().includes(q) ||
         String(ord.customer_phone || '').toLowerCase().includes(q) ||
         String(ord.payment_reference || '').toLowerCase().includes(q) ||
@@ -97,9 +97,7 @@ export function AdminOrdersPanel({
     const buyerPhone = sanitizeWhatsAppNumber(ord.customer_phone);
     const waLink = buyerPhone
       ? `https://wa.me/${buyerPhone}?text=${encodeURIComponent(
-          `Hello ${ord.customer_name || ''}, here is an update on your Lima Essential order #${String(ord.id || '')
-            .slice(0, 8)
-            .toUpperCase()} (${formatNaira(ord.total_amount)}):`
+          `Hello ${ord.customer_name || ''}, here is an update on your Lima Essential order ${formatOrderCode(ord)} (${formatNaira(ord.total_amount)}):`
         )}`
       : null;
 
@@ -349,7 +347,7 @@ export function AdminOrdersPanel({
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-bold text-base text-slate-900 dark:text-white tabular-nums">
-                            #{String(ord.id || '').slice(0, 8).toUpperCase()}
+                            {formatOrderCode(ord)}
                           </span>
                           <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${badge.className}`}>
                             {badge.label}
@@ -412,7 +410,7 @@ export function AdminOrdersPanel({
 
                     <div className="flex items-center gap-2 pt-1">
                       <select
-                        aria-label={`Delivery status for order ${String(ord.id || '').slice(0, 8)}`}
+                        aria-label={`Delivery status for order ${formatOrderCode(ord)}`}
                         value={ord.status || 'pending'}
                         onChange={(e) => onOrderStatusChange(ord.id, e.target.value)}
                         className="flex-1 min-h-[42px] px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white"
@@ -465,7 +463,7 @@ export function AdminOrdersPanel({
                       <tr key={ord.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
                         <td className="px-5 py-4 align-top">
                           <div className="font-bold text-sm text-slate-900 dark:text-white tabular-nums">
-                            #{String(ord.id || '').slice(0, 8).toUpperCase()}
+                            {formatOrderCode(ord)}
                           </div>
                           <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
                             {safeFormatDate(ord.created_at, 'MMM dd, h:mm a')}
@@ -533,7 +531,7 @@ export function AdminOrdersPanel({
 
                         <td className="px-5 py-4 align-top">
                           <select
-                            aria-label={`Order status for ${String(ord.id || '').slice(0, 8)}`}
+                            aria-label={`Order status for ${formatOrderCode(ord)}`}
                             value={ord.status || 'pending'}
                             onChange={(e) => onOrderStatusChange(ord.id, e.target.value)}
                             className="px-3 py-2 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white"

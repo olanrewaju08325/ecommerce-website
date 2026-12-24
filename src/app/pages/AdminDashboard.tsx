@@ -69,7 +69,7 @@ import {
 } from '../../lib/api';
 import { Product } from '../data/products';
 import { toast } from 'sonner';
-import { formatNaira } from '../../lib/utils';
+import { formatNaira, formatOrderCode } from '../../lib/utils';
 import { useSiteSettingsContext } from '../context/SiteSettingsContext';
 import { format } from 'date-fns';
 import { supabase, isUsingMockSupabase } from '../../lib/supabase';
@@ -141,7 +141,7 @@ export function AdminDashboard() {
       .channel('admin-orders-realtime')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'orders' }, (payload) => {
         const newOrder = payload.new as any;
-        toast(`New order received! #${String(newOrder.id || '').slice(0, 8).toUpperCase()}`, {
+        toast(`New order received! ${formatOrderCode(newOrder)}`, {
           description: `${formatNaira(newOrder.total_amount || 0)} — Waiting for confirmation`,
           duration: 8000,
         });
@@ -451,8 +451,10 @@ export function AdminDashboard() {
   const handleOrderStatus = async (id: string, status: string) => {
     try {
       await updateOrderStatus(id, status);
+      const targetOrder = orders.find((o) => o.id === id);
+      const code = formatOrderCode(targetOrder, id);
       setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status } : o)));
-      await logAdminAction(`Changed order #${id.slice(0, 8).toUpperCase()} to ${status}`, 'orders', id).catch(() => {});
+      await logAdminAction(`Changed order ${code} to ${status}`, 'orders', id).catch(() => {});
       toast.success('Order status updated!');
     } catch (err: any) {
       toast.error(err?.message || 'Failed to update order status');
@@ -462,9 +464,11 @@ export function AdminDashboard() {
   const handlePaymentStatus = async (id: string, paymentStatus: string) => {
     try {
       await updateOrderPaymentStatus(id, paymentStatus);
+      const targetOrder = orders.find((o) => o.id === id);
+      const code = formatOrderCode(targetOrder, id);
       setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, payment_status: paymentStatus } : o)));
       await logAdminAction(
-        `${paymentStatus === 'confirmed' ? 'Confirmed payment' : 'Unconfirmed payment'} for #${id.slice(0, 8).toUpperCase()}`,
+        `${paymentStatus === 'confirmed' ? 'Confirmed payment' : 'Unconfirmed payment'} for ${code}`,
         'orders',
         id
       ).catch(() => {});
@@ -579,7 +583,7 @@ export function AdminDashboard() {
       'Team Note',
     ];
     const rows = orders.map((ord) => [
-      `ORD-${String(ord.id || '').slice(0, 8).toUpperCase()}`,
+      formatOrderCode(ord),
       safeFormatDate(ord.created_at, 'yyyy-MM-dd HH:mm', ''),
       ord.customer_name || 'Customer',
       ord.customer_phone || '',
@@ -1536,7 +1540,7 @@ export function AdminDashboard() {
                   </h3>
                   {receiptPreviewOrderId && (
                     <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                      Order #{receiptPreviewOrderId.slice(0, 8).toUpperCase()}
+                      Order {formatOrderCode(orders.find((o) => o.id === receiptPreviewOrderId), receiptPreviewOrderId)}
                     </p>
                   )}
                 </div>

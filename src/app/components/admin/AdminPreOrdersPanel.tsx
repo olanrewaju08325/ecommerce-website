@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { Product } from '../../data/products';
 import { type PreorderClaimRecord } from '../../../lib/api';
-import { formatNaira } from '../../../lib/utils';
+import { formatNaira, formatOrderCode } from '../../../lib/utils';
 import { safeImageSrc } from '../../../lib/security';
 import { AdminView, adminCardClass } from './adminShared';
 
@@ -351,7 +351,7 @@ export function AdminPreOrdersPanel({
                           {claim.order?.customer_phone ? ` (${claim.order.customer_phone})` : ''}
                         </span>
                         <span>
-                          Order #{String(claim.order_id || '').slice(0, 8).toUpperCase()}
+                          Order {formatOrderCode(claim.order, claim.order_id)}
                         </span>
                       </div>
                     </div>

@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { products as seedProducts, categories as seedCategories } from '../app/data/products';
+import { generateMockTrackingNumber } from './utils';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -590,21 +591,33 @@ function createInMemorySupabaseClient(): SupabaseClient {
         const order = getTable('orders').find((o) => o.id === params.p_order_id);
         return {
           data: order
-            ? [{ id: order.id, status: order.status, payment_status: order.payment_status, shipping_location: order.shipping_location, created_at: order.created_at }]
+            ? [{ id: order.id, tracking_number: order.tracking_number, status: order.status, payment_status: order.payment_status, shipping_location: order.shipping_location, created_at: order.created_at }]
             : [],
           error: null,
         };
       }
       if (fnName === 'track_order_by_ref') {
-        const clean = String(params.p_ref || '')
-          .trim()
+        const raw = String(params.p_ref || '').trim();
+        const liCompact = raw.toUpperCase().replace(/[\s#-]+/g, '');
+        if (/^LI[0-9]{4}$/.test(liCompact)) {
+          const order = getTable('orders').find(
+            (o) => String(o.tracking_number || '').toUpperCase() === liCompact
+          );
+          return {
+            data: order
+              ? [{ id: order.id, tracking_number: order.tracking_number, status: order.status, payment_status: order.payment_status, shipping_location: order.shipping_location, created_at: order.created_at }]
+              : [],
+            error: null,
+          };
+        }
+        const clean = raw
           .replace(/^(ord[-\s]?|#|\s)+/i, '')
           .toLowerCase();
         if (!/^[0-9a-f-]{8,}$/.test(clean)) return { data: [], error: null };
         const order = getTable('orders').find((o) => String(o.id || '').toLowerCase() === clean || String(o.id || '').toLowerCase().startsWith(clean));
         return {
           data: order
-            ? [{ id: order.id, status: order.status, payment_status: order.payment_status, shipping_location: order.shipping_location, created_at: order.created_at }]
+            ? [{ id: order.id, tracking_number: order.tracking_number, status: order.status, payment_status: order.payment_status, shipping_location: order.shipping_location, created_at: order.created_at }]
             : [],
           error: null,
         };
@@ -672,9 +685,11 @@ function createInMemorySupabaseClient(): SupabaseClient {
         const pointsRate = Number(rateRow?.value || 1);
         const totalAmount = Math.max(0, subtotal - discountVal - effectivePointsRedeemed * pointsRate + shipping);
         const orderId = generateId();
+        const trackingNumber = generateMockTrackingNumber();
         const now = new Date().toISOString();
         getTable('orders').push({
           id: orderId,
+          tracking_number: trackingNumber,
           customer_id: params.p_customer_id,
           status: 'pending',
           total_amount: totalAmount,
@@ -699,6 +714,7 @@ function createInMemorySupabaseClient(): SupabaseClient {
         return {
           data: {
             order_id: orderId,
+            tracking_number: trackingNumber,
             total_amount: totalAmount,
             shipping_fee: shipping,
             shipping_location: shippingLocation,
@@ -839,6 +855,7 @@ function createInMemorySupabaseClient(): SupabaseClient {
         product.stock_quantity = Math.max(0, (product.stock_quantity ?? 0) - qty);
         product.in_stock = product.stock_quantity > 0;
         const orderId = generateId();
+        const trackingNumber = generateMockTrackingNumber();
         const claimId = generateId();
         const nowIsoStr = new Date().toISOString();
         const expiresIso = new Date(Date.now() + 30 * 60 * 1000).toISOString();
@@ -850,6 +867,7 @@ function createInMemorySupabaseClient(): SupabaseClient {
           ).length + 1;
         getTable('orders').push({
           id: orderId,
+          tracking_number: trackingNumber,
           customer_id: currentSession.user.id,
           status: 'pending',
           total_amount: unitPrice * qty,
@@ -920,6 +938,7 @@ function createInMemorySupabaseClient(): SupabaseClient {
         return {
           data: {
             order_id: order.id,
+            tracking_number: order.tracking_number,
             claim_id: claim.id,
             total_amount: finalTotal,
             shipping_fee: shipping,

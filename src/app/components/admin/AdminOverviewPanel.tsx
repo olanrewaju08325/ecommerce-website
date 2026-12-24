@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Link } from 'react-router';
-import { formatNaira } from '../../../lib/utils';
+import { formatNaira, formatOrderCode } from '../../../lib/utils';
 import { Product } from '../../data/products';
 import { ReviewRecord, type RefundRequestRecord } from '../../../lib/api';
 import { AdminView, adminCardClass, getOrderStatusBadge, safeFormatDate } from './adminShared';
@@ -410,7 +410,7 @@ export function AdminOverviewPanel({
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-semibold text-sm text-slate-900 dark:text-white tabular-nums">
-                          #{String(ord.id || '').slice(0, 8).toUpperCase()}
+                          {formatOrderCode(ord)}
                         </span>
                         <span className="text-xs text-slate-600 dark:text-slate-300 truncate">
                           {ord.customer_name || 'Customer'}
