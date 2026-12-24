@@ -321,18 +321,18 @@ export function CheckoutModal({
                 </p>
               </div>
 
-              {/* Prominent Copyable Tracking Number Box */}
+              {/* Prominent Copyable Order & Tracking Number Box */}
               <div className="bg-slate-950 text-white rounded-2xl p-4 text-left space-y-3 border border-slate-800">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <div className="text-[10px] font-bold uppercase tracking-widest text-slate-300">Tracking Number</div>
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-slate-300">Order & Tracking Number</div>
                     <div className="text-2xl font-black tracking-wider text-white tabular-nums">
                       {completedOrder.trackingNumber}
                     </div>
                   </div>
                   <button
                     type="button"
-                    onClick={() => copyText(completedOrder.trackingNumber, 'Tracking number')}
+                    onClick={() => copyText(completedOrder.trackingNumber, 'Order & tracking number')}
                     className="px-3.5 py-2 bg-white text-slate-950 hover:bg-blue-100 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shrink-0"
                   >
                     <Copy className="w-3.5 h-3.5" aria-hidden="true" /> Copy
@@ -348,7 +348,7 @@ export function CheckoutModal({
               )}
 
               <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 rounded-2xl p-3.5 text-left text-xs text-emerald-900 dark:text-emerald-200 leading-relaxed">
-                Keep your Tracking Number above to track your delivery anytime. Tap below to send your pre-written confirmation to us on WhatsApp.
+                This single <strong>LI</strong> code is both your Order Number and Tracking Number. Use it anytime on the Track Order page, or tap below to confirm on WhatsApp.
               </div>
               <div className="space-y-2.5">
                 <a

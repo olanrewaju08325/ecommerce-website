@@ -108,7 +108,7 @@ export function TrackOrder() {
             Track Your Package
           </h1>
           <p className="text-sm text-primary-foreground/90 font-medium max-w-md mx-auto">
-            Enter your Lima Essential Tracking Number (e.g. LI4829) for live delivery updates.
+            Enter your Lima Essential Order &amp; Tracking Number (e.g. LI4829) for live delivery updates.
           </p>
         </div>
 
@@ -278,7 +278,7 @@ export function TrackOrder() {
 
           {!status && !error && !loading && (
             <p className="text-center text-xs sm:text-sm text-gray-600 dark:text-gray-400 font-medium">
-              Tip: You can copy your Tracking Number (starts with LI) from your confirmation screen, WhatsApp message, or{' '}
+              Tip: Your Order Number and Tracking Number are the same code (starts with <strong>LI</strong>, e.g. LI4829). Copy it from your confirmation screen, WhatsApp message, or{' '}
               <Link to="/account/orders" className="text-primary dark:text-blue-400 font-bold hover:underline">
                 Order History
               </Link>

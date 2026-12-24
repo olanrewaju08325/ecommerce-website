@@ -324,7 +324,7 @@ export function PreOrderCheckoutModal({
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
-                      Tracking Number
+                      Order &amp; Tracking Number
                     </div>
                     <div className="text-2xl font-black tracking-wider tabular-nums">
                       {completedInfo.trackingNumber}
@@ -333,7 +333,7 @@ export function PreOrderCheckoutModal({
                   <button
                     type="button"
                     onClick={() =>
-                      copyText(completedInfo.trackingNumber, 'Tracking number')
+                      copyText(completedInfo.trackingNumber, 'Order & tracking number')
                     }
                     className="px-3.5 py-2 bg-white text-slate-950 hover:bg-blue-100 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 whitespace-nowrap"
                   >
