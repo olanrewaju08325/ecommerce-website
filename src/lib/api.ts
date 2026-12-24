@@ -141,7 +141,7 @@ export async function createOrder(orderData: any, items: any[]) {
     p_payment_receipt_url: orderData.payment_receipt_url || null,
   });
 
-  if (error) throw error;
+  if (error) throw formatRpcError(error, 'Order checkout');
 
   const result = (Array.isArray(data) ? data[0] : data) as {
     order_id: string;
@@ -981,6 +981,22 @@ export async function getSignedEvidenceUrl(path: string): Promise<string> {
   return data.signedUrl;
 }
 
+function formatRpcError(err: any, actionName: string): Error {
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '');
+  if (
+    code === 'PGRST202' ||
+    code === '42883' ||
+    msg.includes('Could not find the function') ||
+    msg.includes('in the schema cache')
+  ) {
+    return new Error(
+      `${actionName} database function is not installed yet. Run the Supabase SQL repair blocks and refresh.`
+    );
+  }
+  return err instanceof Error ? err : new Error(msg || `${actionName} failed.`);
+}
+
 export async function submitRefundRequest(params: {
   orderId: string;
   reasonType: RefundReasonType;
@@ -1002,7 +1018,7 @@ export async function submitRefundRequest(params: {
     p_account_name: params.accountName?.trim() || null,
   });
 
-  if (error) throw error;
+  if (error) throw formatRpcError(error, 'Return / refund request');
   const row = (Array.isArray(data) ? data[0] : data) as RefundRequestRecord;
   return row;
 }
@@ -1156,7 +1172,7 @@ export async function claimPreorderSlot(
     p_quantity: Math.max(1, Math.floor(Number(quantity) || 1)),
   });
 
-  if (error) throw error;
+  if (error) throw formatRpcError(error, 'Pre-order claim');
   return (Array.isArray(data) ? data[0] : data) as PreorderClaimRecord;
 }
 
@@ -1192,7 +1208,7 @@ export async function completePreorderCheckout(params: {
     p_payment_receipt_url: params.paymentReceiptUrl || null,
   });
 
-  if (error) throw error;
+  if (error) throw formatRpcError(error, 'Pre-order checkout');
   const result = (Array.isArray(data) ? data[0] : data) as {
     order_id: string;
     tracking_number?: string;
@@ -1216,7 +1232,7 @@ export async function cancelPreorderClaim(claimId: string) {
   const { data, error } = await supabase.rpc('cancel_preorder_claim_secure', {
     p_claim_id: claimId,
   });
-  if (error) throw error;
+  if (error) throw formatRpcError(error, 'Cancel pre-order');
   return data;
 }
 
@@ -1266,7 +1282,7 @@ export async function releaseExpiredPreorderHolds(productId?: string): Promise<n
   const { data, error } = await supabase.rpc('release_expired_preorder_holds', {
     p_product_id: productId || null,
   });
-  if (error) throw error;
+  if (error) throw formatRpcError(error, 'Release expired holds');
   return Number(data || 0);
 }
 

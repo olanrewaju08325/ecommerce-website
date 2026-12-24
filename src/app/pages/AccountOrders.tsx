@@ -248,7 +248,7 @@ export function AccountOrders() {
       {/* Receipt Preview Modal */}
       {receiptPreviewUrl && (
         <div
-          className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 bg-black/70 z-[70] flex items-center justify-center p-4"
           onClick={() => setReceiptPreviewUrl(null)}
         >
           <div
@@ -277,7 +277,7 @@ export function AccountOrders() {
 
       {/* Cancel Confirmation Dialog */}
       {cancelConfirm && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-black/50 z-[70] flex items-center justify-center p-4">
           <div className="bg-white dark:bg-gray-900 rounded-3xl p-7 max-w-sm w-full shadow-2xl border border-gray-200 dark:border-gray-800">
             <div className="w-12 h-12 bg-red-100 rounded-2xl flex items-center justify-center mb-4">
               <AlertTriangle className="w-6 h-6 text-red-600" aria-hidden="true" />
@@ -310,7 +310,7 @@ export function AccountOrders() {
       {/* Request Return / Refund Modal */}
       {refundTargetOrder && (
         <div
-          className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 bg-black/60 z-[70] flex items-center justify-center p-4 overflow-y-auto"
           onClick={closeRefundModal}
         >
           <div
