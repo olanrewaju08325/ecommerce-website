@@ -2462,4 +2462,719 @@ GRANT EXECUTE ON FUNCTION public.create_order_secure(UUID, JSONB, TEXT, INTEGER,
 
 NOTIFY pgrst, 'reload schema';
 
+-- ============================================================
+-- 20. COMPLETE SCHEMA & COLUMN AUDIT REPAIR (SAFE RE-RUN)
+-- Guarantees EVERY table, column, FK, trigger, RLS policy,
+-- storage bucket & realtime table required by the platform exists.
+-- Fixes: orders.shipping_fee missing, order_items.product_name,
+-- profiles.email backfill, admin_activity_log->profiles FK,
+-- contact_messages/newsletter/categories/storage policies.
+-- ============================================================
+
+-- 20A. ORDERS & ORDER_ITEMS (Fixes shipping_fee & all order columns)
+CREATE TABLE IF NOT EXISTS public.orders (
+  id                    uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  customer_id           uuid        REFERENCES auth.users(id),
+  status                text        NOT NULL DEFAULT 'pending',
+  total_amount          numeric     NOT NULL DEFAULT 0,
+  discount_code         text,
+  shipping_fee          numeric     NOT NULL DEFAULT 0,
+  shipping_zone_id      uuid,
+  shipping_location     text,
+  points_redeemed       integer     NOT NULL DEFAULT 0,
+  payment_method        text        DEFAULT 'Manual Bank Transfer',
+  payment_status        text        DEFAULT 'pending_verification',
+  payment_reference     text,
+  payment_receipt_url   text,
+  customer_name         text,
+  customer_phone        text,
+  delivery_address      text,
+  whatsapp_sent         boolean     NOT NULL DEFAULT false,
+  admin_note            text,
+  is_preorder           boolean     NOT NULL DEFAULT false,
+  preorder_release_date date,
+  created_at            timestamptz DEFAULT now(),
+  updated_at            timestamptz DEFAULT now()
+);
+
+ALTER TABLE public.orders
+  ADD COLUMN IF NOT EXISTS discount_code         text,
+  ADD COLUMN IF NOT EXISTS shipping_fee          numeric     NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS shipping_zone_id      uuid,
+  ADD COLUMN IF NOT EXISTS shipping_location     text,
+  ADD COLUMN IF NOT EXISTS points_redeemed       integer     NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS payment_method        text        DEFAULT 'Manual Bank Transfer',
+  ADD COLUMN IF NOT EXISTS payment_status        text        DEFAULT 'pending_verification',
+  ADD COLUMN IF NOT EXISTS payment_reference     text,
+  ADD COLUMN IF NOT EXISTS payment_receipt_url   text,
+  ADD COLUMN IF NOT EXISTS customer_name         text,
+  ADD COLUMN IF NOT EXISTS customer_phone        text,
+  ADD COLUMN IF NOT EXISTS delivery_address      text,
+  ADD COLUMN IF NOT EXISTS whatsapp_sent         boolean     NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS admin_note            text,
+  ADD COLUMN IF NOT EXISTS is_preorder           boolean     NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS preorder_release_date date,
+  ADD COLUMN IF NOT EXISTS created_at            timestamptz DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS updated_at            timestamptz DEFAULT now();
+
+CREATE INDEX IF NOT EXISTS idx_orders_customer_id ON public.orders (customer_id);
+CREATE INDEX IF NOT EXISTS idx_orders_created_at  ON public.orders (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_is_preorder ON public.orders (is_preorder);
+
+CREATE TABLE IF NOT EXISTS public.order_items (
+  id           uuid    PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id     uuid    REFERENCES public.orders(id) ON DELETE CASCADE,
+  product_id   uuid    REFERENCES public.products(id) ON DELETE SET NULL,
+  product_name text,
+  quantity     integer NOT NULL,
+  unit_price   numeric NOT NULL
+);
+
+ALTER TABLE public.order_items
+  ADD COLUMN IF NOT EXISTS product_name text;
+
+ALTER TABLE public.order_items DROP CONSTRAINT IF EXISTS order_items_product_id_fkey;
+ALTER TABLE public.order_items
+  ADD CONSTRAINT order_items_product_id_fkey
+  FOREIGN KEY (product_id) REFERENCES public.products(id) ON DELETE SET NULL;
+
+-- 20B. PRODUCTS, PRODUCT IMAGES, CATEGORIES & PROFILES
+CREATE TABLE IF NOT EXISTS public.products (
+  id                    uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  name                  text        NOT NULL,
+  price                 numeric     NOT NULL DEFAULT 0,
+  sale_price            numeric,
+  description           text,
+  category              text        NOT NULL DEFAULT 'General',
+  image_url             text,
+  rating                numeric     DEFAULT 5,
+  review_count          integer     DEFAULT 0,
+  in_stock              boolean     DEFAULT true,
+  stock_quantity        integer     DEFAULT 10,
+  tags                  text[]      DEFAULT '{}',
+  is_flash_sale         boolean     DEFAULT false,
+  flash_sale_starts_at  timestamptz,
+  flash_sale_ends_at    timestamptz,
+  is_preorder           boolean     NOT NULL DEFAULT false,
+  preorder_release_date date,
+  preorder_starts_at    timestamptz,
+  preorder_max_per_user integer     NOT NULL DEFAULT 1,
+  created_at            timestamptz DEFAULT now()
+);
+
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS sale_price            numeric,
+  ADD COLUMN IF NOT EXISTS description           text,
+  ADD COLUMN IF NOT EXISTS image_url             text,
+  ADD COLUMN IF NOT EXISTS rating                numeric     DEFAULT 5,
+  ADD COLUMN IF NOT EXISTS review_count          integer     DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS in_stock              boolean     DEFAULT true,
+  ADD COLUMN IF NOT EXISTS stock_quantity        integer     DEFAULT 10,
+  ADD COLUMN IF NOT EXISTS tags                  text[]      DEFAULT '{}',
+  ADD COLUMN IF NOT EXISTS is_flash_sale         boolean     DEFAULT false,
+  ADD COLUMN IF NOT EXISTS flash_sale_starts_at  timestamptz,
+  ADD COLUMN IF NOT EXISTS flash_sale_ends_at    timestamptz,
+  ADD COLUMN IF NOT EXISTS is_preorder           boolean     NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS preorder_release_date date,
+  ADD COLUMN IF NOT EXISTS preorder_starts_at    timestamptz,
+  ADD COLUMN IF NOT EXISTS preorder_max_per_user integer     NOT NULL DEFAULT 1,
+  ADD COLUMN IF NOT EXISTS created_at            timestamptz DEFAULT now();
+
+CREATE INDEX IF NOT EXISTS idx_products_preorder ON public.products (is_preorder) WHERE is_preorder = true;
+CREATE INDEX IF NOT EXISTS idx_products_category ON public.products (category);
+
+CREATE TABLE IF NOT EXISTS public.product_images (
+  id         uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  product_id uuid        REFERENCES public.products(id) ON DELETE CASCADE,
+  url        text        NOT NULL,
+  is_primary boolean     DEFAULT false,
+  sort_order integer     DEFAULT 0,
+  created_at timestamptz DEFAULT now()
+);
+
+ALTER TABLE public.product_images
+  ADD COLUMN IF NOT EXISTS is_primary boolean     DEFAULT false,
+  ADD COLUMN IF NOT EXISTS sort_order integer     DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now();
+
+CREATE TABLE IF NOT EXISTS public.categories (
+  id         uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  name       text        UNIQUE NOT NULL,
+  slug       text        UNIQUE NOT NULL,
+  icon       text,
+  sort_order integer     DEFAULT 0,
+  created_at timestamptz DEFAULT now()
+);
+
+ALTER TABLE public.categories
+  ADD COLUMN IF NOT EXISTS icon       text,
+  ADD COLUMN IF NOT EXISTS sort_order integer     DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now();
+
+INSERT INTO public.categories (name, slug, icon, sort_order) VALUES
+  ('Electronics',    'electronics',  'Laptop',      1),
+  ('Wearables',      'wearables',    'Watch',       2),
+  ('Home & Kitchen', 'home-kitchen', 'Home',        3),
+  ('Sports',         'sports',       'Dumbbell',    4),
+  ('Accessories',    'accessories',  'ShoppingBag', 5),
+  ('Home & Office',  'home-office',  'Lightbulb',   6),
+  ('Stationery',     'stationery',   'BookOpen',    7)
+ON CONFLICT (name) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS public.profiles (
+  id             uuid        PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  email          text,
+  full_name      text,
+  phone          text,
+  address        text,
+  avatar_url     text,
+  loyalty_points integer     DEFAULT 0,
+  created_at     timestamptz DEFAULT now(),
+  updated_at     timestamptz DEFAULT now()
+);
+
+ALTER TABLE public.profiles
+  ADD COLUMN IF NOT EXISTS email          text,
+  ADD COLUMN IF NOT EXISTS full_name      text,
+  ADD COLUMN IF NOT EXISTS phone          text,
+  ADD COLUMN IF NOT EXISTS address        text,
+  ADD COLUMN IF NOT EXISTS avatar_url     text,
+  ADD COLUMN IF NOT EXISTS loyalty_points integer     DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS created_at     timestamptz DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS updated_at     timestamptz DEFAULT now();
+
+INSERT INTO public.profiles (id, email, full_name, loyalty_points)
+SELECT
+  u.id,
+  u.email,
+  COALESCE(u.raw_user_meta_data->>'full_name', u.raw_user_meta_data->>'name', split_part(COALESCE(u.email, ''), '@', 1)),
+  0
+FROM auth.users u
+ON CONFLICT (id) DO UPDATE SET
+  email = COALESCE(public.profiles.email, EXCLUDED.email);
+
+-- 20C. REVIEWS, DISCOUNTS, SHIPPING ZONES, PAYMENT METHODS & SITE SETTINGS
+CREATE TABLE IF NOT EXISTS public.reviews (
+  id            uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  product_id    uuid        REFERENCES public.products(id) ON DELETE CASCADE,
+  customer_id   uuid        REFERENCES auth.users(id),
+  customer_name text,
+  rating        integer     NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  body          text        NOT NULL,
+  status        text        NOT NULL DEFAULT 'pending',
+  show_on_home  boolean     NOT NULL DEFAULT false,
+  reviewed_at   timestamptz,
+  created_at    timestamptz DEFAULT now()
+);
+
+ALTER TABLE public.reviews ALTER COLUMN product_id DROP NOT NULL;
+ALTER TABLE public.reviews
+  ADD COLUMN IF NOT EXISTS customer_name text,
+  ADD COLUMN IF NOT EXISTS status        text        NOT NULL DEFAULT 'pending',
+  ADD COLUMN IF NOT EXISTS show_on_home  boolean     NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS reviewed_at   timestamptz,
+  ADD COLUMN IF NOT EXISTS created_at    timestamptz DEFAULT now();
+
+DO $lima_rev_chk$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'reviews_status_check') THEN
+    ALTER TABLE public.reviews
+      ADD CONSTRAINT reviews_status_check CHECK (status IN ('pending', 'approved', 'rejected'));
+  END IF;
+END $lima_rev_chk$;
+
+CREATE TABLE IF NOT EXISTS public.discount_codes (
+  id         uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  code       text        UNIQUE NOT NULL,
+  type       text        NOT NULL CHECK (type IN ('percentage', 'fixed')),
+  value      numeric     NOT NULL,
+  min_order  numeric     DEFAULT 0,
+  max_uses   integer,
+  uses_count integer     DEFAULT 0,
+  active     boolean     DEFAULT true,
+  expires_at timestamptz,
+  created_at timestamptz DEFAULT now()
+);
+
+ALTER TABLE public.discount_codes
+  ADD COLUMN IF NOT EXISTS min_order  numeric     DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS max_uses   integer,
+  ADD COLUMN IF NOT EXISTS uses_count integer     DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS active     boolean     DEFAULT true,
+  ADD COLUMN IF NOT EXISTS expires_at timestamptz,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now();
+
+CREATE TABLE IF NOT EXISTS public.shipping_zones (
+  id             uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  name           text        UNIQUE NOT NULL,
+  fee            numeric     NOT NULL DEFAULT 0,
+  estimated_days text        DEFAULT '1-3 business days',
+  is_default     boolean     DEFAULT false,
+  active         boolean     DEFAULT true,
+  sort_order     integer     DEFAULT 0,
+  created_at     timestamptz DEFAULT now()
+);
+
+ALTER TABLE public.shipping_zones
+  ADD COLUMN IF NOT EXISTS estimated_days text    DEFAULT '1-3 business days',
+  ADD COLUMN IF NOT EXISTS is_default     boolean DEFAULT false,
+  ADD COLUMN IF NOT EXISTS active         boolean DEFAULT true,
+  ADD COLUMN IF NOT EXISTS sort_order     integer DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS created_at     timestamptz DEFAULT now();
+
+INSERT INTO public.shipping_zones (name, fee, estimated_days, is_default, active, sort_order) VALUES
+  ('Berger',                         1000, 'Same day delivery', true,  true, 1),
+  ('Other Locations (Outside Berger)', 2500, '1-3 business days', false, true, 2)
+ON CONFLICT (name) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS public.payment_methods (
+  id             uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  name           text        UNIQUE NOT NULL,
+  type           text        NOT NULL DEFAULT 'bank_transfer' CHECK (type IN ('bank_transfer', 'cash_on_delivery', 'mobile_money', 'other')),
+  bank_name      text,
+  account_name   text,
+  account_number text,
+  instructions   text,
+  active         boolean     DEFAULT true,
+  is_default     boolean     DEFAULT false,
+  sort_order     integer     DEFAULT 0,
+  created_at     timestamptz DEFAULT now()
+);
+
+ALTER TABLE public.payment_methods
+  ADD COLUMN IF NOT EXISTS bank_name      text,
+  ADD COLUMN IF NOT EXISTS account_name   text,
+  ADD COLUMN IF NOT EXISTS account_number text,
+  ADD COLUMN IF NOT EXISTS instructions   text,
+  ADD COLUMN IF NOT EXISTS active         boolean DEFAULT true,
+  ADD COLUMN IF NOT EXISTS is_default     boolean DEFAULT false,
+  ADD COLUMN IF NOT EXISTS sort_order     integer DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS created_at     timestamptz DEFAULT now();
+
+INSERT INTO public.payment_methods (name, type, bank_name, account_name, account_number, instructions, active, is_default, sort_order) VALUES
+  ('Manual Bank Transfer',          'bank_transfer',    'Enter Bank Name in Admin', 'Lima Essential Variety Store', '0000000000', 'Transfer your exact order total, enter your transfer reference or sender name, and confirm via WhatsApp.', true, true,  1),
+  ('Cash on Delivery (Berger Only)', 'cash_on_delivery', NULL,                       NULL,                         NULL,         'Pay cash on delivery within Berger.',                                                                        true, false, 2)
+ON CONFLICT (name) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS public.site_settings (
+  key   text PRIMARY KEY,
+  value text
+);
+
+INSERT INTO public.site_settings (key, value) VALUES
+  ('loyalty_enabled',        'false'),
+  ('points_redemption_rate', '1'),
+  ('shipping_fee',           '1000'),
+  ('admin_email',            'olanrewajuhamilot@gmail.com'),
+  ('contact_address',        'Berger')
+ON CONFLICT (key) DO NOTHING;
+
+-- 20D. SUPPORT, LOGS, REFUNDS & PRE-ORDER CLAIMS TABLES
+CREATE TABLE IF NOT EXISTS public.contact_messages (
+  id               uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  name             text        NOT NULL,
+  email            text,
+  phone            text,
+  subject          text,
+  message          text        NOT NULL,
+  is_read          boolean     DEFAULT false,
+  admin_reply_note text,
+  created_at       timestamptz DEFAULT now(),
+  updated_at       timestamptz DEFAULT now()
+);
+
+ALTER TABLE public.contact_messages
+  ADD COLUMN IF NOT EXISTS email            text,
+  ADD COLUMN IF NOT EXISTS phone            text,
+  ADD COLUMN IF NOT EXISTS subject          text,
+  ADD COLUMN IF NOT EXISTS is_read          boolean     DEFAULT false,
+  ADD COLUMN IF NOT EXISTS admin_reply_note text,
+  ADD COLUMN IF NOT EXISTS created_at       timestamptz DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS updated_at       timestamptz DEFAULT now();
+
+CREATE TABLE IF NOT EXISTS public.newsletter_subscribers (
+  id            uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  email         text        UNIQUE NOT NULL,
+  subscribed_at timestamptz DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.notifications (
+  id         uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id    uuid        REFERENCES auth.users(id) ON DELETE CASCADE,
+  title      text        NOT NULL,
+  message    text        NOT NULL,
+  type       text        DEFAULT 'info',
+  is_read    boolean     DEFAULT false,
+  link       text,
+  created_at timestamptz DEFAULT now()
+);
+
+ALTER TABLE public.notifications
+  ADD COLUMN IF NOT EXISTS type       text        DEFAULT 'info',
+  ADD COLUMN IF NOT EXISTS is_read    boolean     DEFAULT false,
+  ADD COLUMN IF NOT EXISTS link       text,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now();
+
+CREATE TABLE IF NOT EXISTS public.loyalty_transactions (
+  id          uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id     uuid        REFERENCES auth.users(id) ON DELETE CASCADE,
+  order_id    uuid        REFERENCES public.orders(id) ON DELETE SET NULL,
+  type        text        NOT NULL CHECK (type IN ('earned', 'redeemed', 'expired')),
+  points      integer     NOT NULL,
+  description text,
+  earned_at   timestamptz DEFAULT now(),
+  expires_at  timestamptz DEFAULT (now() + INTERVAL '12 months'),
+  created_at  timestamptz DEFAULT now()
+);
+
+ALTER TABLE public.loyalty_transactions
+  ADD COLUMN IF NOT EXISTS order_id    uuid        REFERENCES public.orders(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS description text,
+  ADD COLUMN IF NOT EXISTS earned_at   timestamptz DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS expires_at  timestamptz DEFAULT (now() + INTERVAL '12 months'),
+  ADD COLUMN IF NOT EXISTS created_at  timestamptz DEFAULT now();
+
+UPDATE public.loyalty_transactions SET created_at = COALESCE(created_at, earned_at, now()) WHERE created_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS public.admin_activity_log (
+  id         uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  admin_id   uuid        REFERENCES auth.users(id) ON DELETE SET NULL,
+  action     text        NOT NULL,
+  entity     text,
+  entity_id  text,
+  details    jsonb,
+  created_at timestamptz DEFAULT now()
+);
+
+ALTER TABLE public.admin_activity_log
+  ADD COLUMN IF NOT EXISTS entity     text,
+  ADD COLUMN IF NOT EXISTS entity_id  text,
+  ADD COLUMN IF NOT EXISTS details    jsonb,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now();
+
+ALTER TABLE public.admin_activity_log DROP CONSTRAINT IF EXISTS admin_activity_log_admin_profile_fkey;
+ALTER TABLE public.admin_activity_log
+  ADD CONSTRAINT admin_activity_log_admin_profile_fkey
+  FOREIGN KEY (admin_id) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+CREATE TABLE IF NOT EXISTS public.refund_requests (
+  id                    uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id              uuid        NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
+  customer_id           uuid        NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  reason_type           text        NOT NULL,
+  resolution_preference text        NOT NULL DEFAULT 'refund',
+  details               text        NOT NULL,
+  evidence_url          text,
+  bank_name             text,
+  account_number        text,
+  account_name          text,
+  requested_amount      numeric     NOT NULL DEFAULT 0,
+  approved_amount       numeric,
+  status                text        NOT NULL DEFAULT 'pending',
+  refund_reference      text,
+  admin_note            text,
+  reviewed_by           uuid        REFERENCES auth.users(id),
+  reviewed_at           timestamptz,
+  refunded_at           timestamptz,
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  updated_at            timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.preorder_claims (
+  id          uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  product_id  uuid        NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
+  order_id    uuid        NOT NULL UNIQUE REFERENCES public.orders(id) ON DELETE CASCADE,
+  customer_id uuid        NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  quantity    integer     NOT NULL DEFAULT 1,
+  unit_price  numeric     NOT NULL DEFAULT 0,
+  claim_rank  integer     NOT NULL DEFAULT 1,
+  claimed_at  timestamptz NOT NULL DEFAULT clock_timestamp(),
+  expires_at  timestamptz NOT NULL,
+  status      text        NOT NULL DEFAULT 'reserved',
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- 20E. TRIGGER FUNCTIONS (NEW USER, ORDER ITEM NAME SNAPSHOT, ORDER INTEGRITY)
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS trigger AS $lima_new_user$
+BEGIN
+  INSERT INTO public.profiles (id, email, full_name, loyalty_points)
+  VALUES (
+    new.id,
+    new.email,
+    COALESCE(new.raw_user_meta_data->>'full_name', new.raw_user_meta_data->>'name', ''),
+    0
+  )
+  ON CONFLICT (id) DO UPDATE SET
+    email = COALESCE(public.profiles.email, EXCLUDED.email);
+  RETURN new;
+END;
+$lima_new_user$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE PROCEDURE public.handle_new_user();
+
+CREATE OR REPLACE FUNCTION public.snapshot_order_item_name()
+RETURNS trigger AS $lima_item_name$
+BEGIN
+  IF (NEW.product_name IS NULL OR TRIM(NEW.product_name) = '') AND NEW.product_id IS NOT NULL THEN
+    SELECT name INTO NEW.product_name FROM public.products WHERE id = NEW.product_id;
+  END IF;
+  RETURN NEW;
+END;
+$lima_item_name$ LANGUAGE plpgsql SET search_path = public;
+
+DROP TRIGGER IF EXISTS trg_snapshot_order_item_name ON public.order_items;
+CREATE TRIGGER trg_snapshot_order_item_name
+  BEFORE INSERT ON public.order_items
+  FOR EACH ROW EXECUTE PROCEDURE public.snapshot_order_item_name();
+
+CREATE OR REPLACE FUNCTION public.protect_order_integrity()
+RETURNS trigger AS $lima_protect_order$
+BEGIN
+  NEW.updated_at := now();
+
+  IF public.is_admin()
+     OR current_user IN ('postgres', 'supabase_admin', 'service_role')
+     OR COALESCE(current_setting('app.allow_order_mutation', true), '') = 'true' THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.customer_id IS DISTINCT FROM OLD.customer_id
+     OR NEW.total_amount IS DISTINCT FROM OLD.total_amount
+     OR NEW.discount_code IS DISTINCT FROM OLD.discount_code
+     OR NEW.points_redeemed IS DISTINCT FROM OLD.points_redeemed
+     OR NEW.shipping_fee IS DISTINCT FROM OLD.shipping_fee
+     OR NEW.shipping_location IS DISTINCT FROM OLD.shipping_location
+     OR NEW.payment_method IS DISTINCT FROM OLD.payment_method
+     OR NEW.payment_reference IS DISTINCT FROM OLD.payment_reference
+     OR NEW.payment_receipt_url IS DISTINCT FROM OLD.payment_receipt_url
+     OR NEW.payment_status IS DISTINCT FROM OLD.payment_status
+     OR NEW.admin_note IS DISTINCT FROM OLD.admin_note THEN
+    RAISE EXCEPTION 'Protected order fields cannot be modified.';
+  END IF;
+
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    IF NOT (OLD.status = 'pending' AND NEW.status = 'cancelled') THEN
+      RAISE EXCEPTION 'Only pending orders can be cancelled.';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$lima_protect_order$ LANGUAGE plpgsql SET search_path = public;
+
+DROP TRIGGER IF EXISTS trg_protect_order_integrity ON public.orders;
+CREATE TRIGGER trg_protect_order_integrity
+  BEFORE UPDATE ON public.orders
+  FOR EACH ROW EXECUTE PROCEDURE public.protect_order_integrity();
+
+-- 20F. ENABLE RLS & CLEAN POLICIES ON ALL 18 TABLES
+ALTER TABLE public.profiles               ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.products               ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.product_images         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.categories             ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.orders                 ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.order_items            ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.reviews                ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.discount_codes         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.shipping_zones         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payment_methods        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.site_settings          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.newsletter_subscribers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.contact_messages       ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.notifications          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.loyalty_transactions   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.admin_activity_log     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.refund_requests        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.preorder_claims        ENABLE ROW LEVEL SECURITY;
+
+-- Profiles
+DROP POLICY IF EXISTS "profiles_self_read"   ON public.profiles;
+DROP POLICY IF EXISTS "profiles_self_insert" ON public.profiles;
+DROP POLICY IF EXISTS "profiles_self_update" ON public.profiles;
+DROP POLICY IF EXISTS "profiles_admin_all"   ON public.profiles;
+CREATE POLICY "profiles_self_read"   ON public.profiles FOR SELECT USING (auth.uid() = id);
+CREATE POLICY "profiles_self_insert" ON public.profiles FOR INSERT WITH CHECK (auth.uid() = id);
+CREATE POLICY "profiles_self_update" ON public.profiles FOR UPDATE USING (auth.uid() = id) WITH CHECK (auth.uid() = id);
+CREATE POLICY "profiles_admin_all"   ON public.profiles FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+-- Products
+DROP POLICY IF EXISTS "products_public_read"  ON public.products;
+DROP POLICY IF EXISTS "products_admin_write"  ON public.products;
+DROP POLICY IF EXISTS "products_admin_all"    ON public.products;
+CREATE POLICY "products_public_read" ON public.products FOR SELECT USING (true);
+CREATE POLICY "products_admin_all"   ON public.products FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+-- Product images
+DROP POLICY IF EXISTS "product_images_public_read" ON public.product_images;
+DROP POLICY IF EXISTS "product_images_admin_write" ON public.product_images;
+DROP POLICY IF EXISTS "product_images_admin_all"   ON public.product_images;
+CREATE POLICY "product_images_public_read" ON public.product_images FOR SELECT USING (true);
+CREATE POLICY "product_images_admin_all"   ON public.product_images FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+-- Categories
+DROP POLICY IF EXISTS "categories_public_read" ON public.categories;
+DROP POLICY IF EXISTS "categories_admin_all"   ON public.categories;
+CREATE POLICY "categories_public_read" ON public.categories FOR SELECT USING (true);
+CREATE POLICY "categories_admin_all"   ON public.categories FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+-- Orders
+DROP POLICY IF EXISTS "orders_customer_read"   ON public.orders;
+DROP POLICY IF EXISTS "orders_customer_insert" ON public.orders;
+DROP POLICY IF EXISTS "orders_customer_update" ON public.orders;
+DROP POLICY IF EXISTS "orders_admin_all"       ON public.orders;
+CREATE POLICY "orders_customer_read"   ON public.orders FOR SELECT USING (auth.uid() = customer_id);
+CREATE POLICY "orders_customer_insert" ON public.orders FOR INSERT WITH CHECK (auth.uid() = customer_id);
+CREATE POLICY "orders_customer_update" ON public.orders FOR UPDATE USING (auth.uid() = customer_id AND status = 'pending') WITH CHECK (auth.uid() = customer_id AND status = 'cancelled');
+CREATE POLICY "orders_admin_all"       ON public.orders FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+-- Order items
+DROP POLICY IF EXISTS "order_items_customer_read"   ON public.order_items;
+DROP POLICY IF EXISTS "order_items_customer_insert" ON public.order_items;
+DROP POLICY IF EXISTS "order_items_admin_all"       ON public.order_items;
+CREATE POLICY "order_items_customer_read" ON public.order_items FOR SELECT USING (
+  EXISTS (SELECT 1 FROM public.orders o WHERE o.id = order_items.order_id AND o.customer_id = auth.uid())
+);
+CREATE POLICY "order_items_customer_insert" ON public.order_items FOR INSERT WITH CHECK (
+  EXISTS (SELECT 1 FROM public.orders o WHERE o.id = order_items.order_id AND o.customer_id = auth.uid())
+);
+CREATE POLICY "order_items_admin_all" ON public.order_items FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+-- Reviews
+DROP POLICY IF EXISTS "reviews_public_read" ON public.reviews;
+DROP POLICY IF EXISTS "reviews_auth_insert" ON public.reviews;
+DROP POLICY IF EXISTS "reviews_admin_all"   ON public.reviews;
+CREATE POLICY "reviews_public_read" ON public.reviews FOR SELECT USING (status = 'approved' OR auth.uid() = customer_id OR public.is_admin());
+CREATE POLICY "reviews_auth_insert" ON public.reviews FOR INSERT WITH CHECK (auth.uid() IS NOT NULL AND (customer_id IS NULL OR customer_id = auth.uid()));
+CREATE POLICY "reviews_admin_all"   ON public.reviews FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+-- Discount codes, Shipping zones, Payment methods & Site settings
+DROP POLICY IF EXISTS "discount_codes_auth_read" ON public.discount_codes;
+DROP POLICY IF EXISTS "discount_codes_admin_all" ON public.discount_codes;
+CREATE POLICY "discount_codes_auth_read" ON public.discount_codes FOR SELECT USING (auth.uid() IS NOT NULL AND active = true);
+CREATE POLICY "discount_codes_admin_all" ON public.discount_codes FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "shipping_zones_public_read" ON public.shipping_zones;
+DROP POLICY IF EXISTS "shipping_zones_admin_all"   ON public.shipping_zones;
+CREATE POLICY "shipping_zones_public_read" ON public.shipping_zones FOR SELECT USING (true);
+CREATE POLICY "shipping_zones_admin_all"   ON public.shipping_zones FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "payment_methods_public_read" ON public.payment_methods;
+DROP POLICY IF EXISTS "payment_methods_admin_all"   ON public.payment_methods;
+CREATE POLICY "payment_methods_public_read" ON public.payment_methods FOR SELECT USING (true);
+CREATE POLICY "payment_methods_admin_all"   ON public.payment_methods FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "site_settings_public_read" ON public.site_settings;
+DROP POLICY IF EXISTS "site_settings_admin_all"   ON public.site_settings;
+CREATE POLICY "site_settings_public_read" ON public.site_settings FOR SELECT USING (true);
+CREATE POLICY "site_settings_admin_all"   ON public.site_settings FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+-- Contact messages & Newsletter
+DROP POLICY IF EXISTS "contact_messages_insert"    ON public.contact_messages;
+DROP POLICY IF EXISTS "contact_messages_admin_all" ON public.contact_messages;
+CREATE POLICY "contact_messages_insert"    ON public.contact_messages FOR INSERT WITH CHECK (true);
+CREATE POLICY "contact_messages_admin_all" ON public.contact_messages FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "newsletter_insert"     ON public.newsletter_subscribers;
+DROP POLICY IF EXISTS "newsletter_admin_read" ON public.newsletter_subscribers;
+DROP POLICY IF EXISTS "newsletter_admin_all"  ON public.newsletter_subscribers;
+CREATE POLICY "newsletter_insert"    ON public.newsletter_subscribers FOR INSERT WITH CHECK (true);
+CREATE POLICY "newsletter_admin_all" ON public.newsletter_subscribers FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+-- Notifications, Loyalty, Admin logs, Refunds & Pre-order claims
+DROP POLICY IF EXISTS "notifications_self_read"   ON public.notifications;
+DROP POLICY IF EXISTS "notifications_self_update" ON public.notifications;
+DROP POLICY IF EXISTS "notifications_admin_all"   ON public.notifications;
+CREATE POLICY "notifications_self_read"   ON public.notifications FOR SELECT USING (auth.uid() = user_id);
+CREATE POLICY "notifications_self_update" ON public.notifications FOR UPDATE USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "notifications_admin_all"   ON public.notifications FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "loyalty_self_read" ON public.loyalty_transactions;
+DROP POLICY IF EXISTS "loyalty_admin_all" ON public.loyalty_transactions;
+CREATE POLICY "loyalty_self_read" ON public.loyalty_transactions FOR SELECT USING (auth.uid() = user_id);
+CREATE POLICY "loyalty_admin_all" ON public.loyalty_transactions FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "admin_logs_admin_all" ON public.admin_activity_log;
+CREATE POLICY "admin_logs_admin_all" ON public.admin_activity_log FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "refund_requests_customer_read" ON public.refund_requests;
+DROP POLICY IF EXISTS "refund_requests_admin_all"     ON public.refund_requests;
+CREATE POLICY "refund_requests_customer_read" ON public.refund_requests FOR SELECT USING (auth.uid() = customer_id);
+CREATE POLICY "refund_requests_admin_all"     ON public.refund_requests FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "preorder_claims_customer_read" ON public.preorder_claims;
+DROP POLICY IF EXISTS "preorder_claims_admin_all"     ON public.preorder_claims;
+CREATE POLICY "preorder_claims_customer_read" ON public.preorder_claims FOR SELECT USING (auth.uid() = customer_id);
+CREATE POLICY "preorder_claims_admin_all"     ON public.preorder_claims FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+-- 20G. STORAGE BUCKETS, REALTIME PUBLICATION & SCHEMA RELOAD
+INSERT INTO storage.buckets (id, name, public) VALUES
+  ('product-images',   'product-images',   true),
+  ('site-assets',      'site-assets',      true),
+  ('avatars',          'avatars',          true),
+  ('payment-receipts', 'payment-receipts', false),
+  ('return-evidence',  'return-evidence',  false)
+ON CONFLICT (id) DO UPDATE SET public = EXCLUDED.public;
+
+DROP POLICY IF EXISTS "product_images_public_read_storage" ON storage.objects;
+DROP POLICY IF EXISTS "product_images_admin_upload"        ON storage.objects;
+DROP POLICY IF EXISTS "product_images_admin_update"        ON storage.objects;
+DROP POLICY IF EXISTS "product_images_admin_delete"        ON storage.objects;
+CREATE POLICY "product_images_public_read_storage" ON storage.objects FOR SELECT USING (bucket_id = 'product-images');
+CREATE POLICY "product_images_admin_upload"        ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id = 'product-images' AND public.is_admin());
+CREATE POLICY "product_images_admin_update"        ON storage.objects FOR UPDATE TO authenticated USING (bucket_id = 'product-images' AND public.is_admin()) WITH CHECK (bucket_id = 'product-images' AND public.is_admin());
+CREATE POLICY "product_images_admin_delete"        ON storage.objects FOR DELETE TO authenticated USING (bucket_id = 'product-images' AND public.is_admin());
+
+DROP POLICY IF EXISTS "site_assets_public_read" ON storage.objects;
+DROP POLICY IF EXISTS "site_assets_admin_all"   ON storage.objects;
+CREATE POLICY "site_assets_public_read" ON storage.objects FOR SELECT USING (bucket_id = 'site-assets');
+CREATE POLICY "site_assets_admin_all"   ON storage.objects FOR ALL TO authenticated USING (bucket_id = 'site-assets' AND public.is_admin()) WITH CHECK (bucket_id = 'site-assets' AND public.is_admin());
+
+DROP POLICY IF EXISTS "avatars_public_read" ON storage.objects;
+DROP POLICY IF EXISTS "avatars_self_upload" ON storage.objects;
+DROP POLICY IF EXISTS "avatars_self_update" ON storage.objects;
+DROP POLICY IF EXISTS "avatars_self_delete" ON storage.objects;
+CREATE POLICY "avatars_public_read" ON storage.objects FOR SELECT USING (bucket_id = 'avatars');
+CREATE POLICY "avatars_self_upload" ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id = 'avatars' AND auth.uid()::text = (storage.foldername(name))[1]);
+CREATE POLICY "avatars_self_update" ON storage.objects FOR UPDATE TO authenticated USING (bucket_id = 'avatars' AND auth.uid()::text = (storage.foldername(name))[1]);
+CREATE POLICY "avatars_self_delete" ON storage.objects FOR DELETE TO authenticated USING (bucket_id = 'avatars' AND auth.uid()::text = (storage.foldername(name))[1]);
+
+DROP POLICY IF EXISTS "receipts_self_upload" ON storage.objects;
+DROP POLICY IF EXISTS "receipts_owner_read"  ON storage.objects;
+DROP POLICY IF EXISTS "receipts_admin_del"   ON storage.objects;
+CREATE POLICY "receipts_self_upload" ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id = 'payment-receipts' AND auth.uid()::text = (storage.foldername(name))[1]);
+CREATE POLICY "receipts_owner_read"  ON storage.objects FOR SELECT TO authenticated USING (bucket_id = 'payment-receipts' AND (auth.uid()::text = (storage.foldername(name))[1] OR public.is_admin()));
+CREATE POLICY "receipts_admin_del"   ON storage.objects FOR DELETE TO authenticated USING (bucket_id = 'payment-receipts' AND public.is_admin());
+
+DROP POLICY IF EXISTS "return_evidence_self_upload" ON storage.objects;
+DROP POLICY IF EXISTS "return_evidence_owner_read"  ON storage.objects;
+DROP POLICY IF EXISTS "return_evidence_admin_all"   ON storage.objects;
+CREATE POLICY "return_evidence_self_upload" ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id = 'return-evidence' AND auth.uid()::text = (storage.foldername(name))[1]);
+CREATE POLICY "return_evidence_owner_read"  ON storage.objects FOR SELECT TO authenticated USING (bucket_id = 'return-evidence' AND (auth.uid()::text = (storage.foldername(name))[1] OR public.is_admin()));
+CREATE POLICY "return_evidence_admin_all"   ON storage.objects FOR ALL TO authenticated USING (bucket_id = 'return-evidence' AND public.is_admin()) WITH CHECK (bucket_id = 'return-evidence' AND public.is_admin());
+
+DO $lima_rt20$
+DECLARE
+  v_tbl text;
+  v_tables text[] := ARRAY['products','categories','site_settings','shipping_zones','payment_methods','notifications','orders','reviews'];
+BEGIN
+  FOREACH v_tbl IN ARRAY v_tables LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = v_tbl
+    ) THEN
+      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', v_tbl);
+    END IF;
+  END LOOP;
+EXCEPTION WHEN OTHERS THEN NULL;
+END $lima_rt20$;
+
+NOTIFY pgrst, 'reload schema';
+
+
+
 
