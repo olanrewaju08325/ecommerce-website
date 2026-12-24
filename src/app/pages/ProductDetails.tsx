@@ -1,13 +1,21 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router';
-import { Star, ShoppingCart, ArrowLeft, Minus, Plus, Heart, AlertTriangle, Layers } from 'lucide-react';
-import { fetchProduct, fetchProducts, submitReview, fetchReviews } from '../../lib/api';
+import { Star, ShoppingCart, ArrowLeft, Minus, Plus, Heart, AlertTriangle, Layers, Clock, Zap, Calendar } from 'lucide-react';
+import {
+  fetchProduct,
+  fetchProducts,
+  submitReview,
+  fetchReviews,
+  claimPreorderSlot,
+  type PreorderClaimRecord,
+} from '../../lib/api';
 import { Product } from '../data/products';
 import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
 import { useAuth } from '../context/AuthContext';
 import { ProductCard } from '../components/ProductCard';
 import { RecentlyViewed } from '../components/RecentlyViewed';
+import { PreOrderCheckoutModal } from '../components/PreOrderCheckoutModal';
 import { toast } from 'sonner';
 import { formatNaira } from '../../lib/utils';
 import { motion, useMotionValue, useSpring, useTransform } from 'motion/react';
@@ -25,6 +33,10 @@ export function ProductDetails() {
   const [reviewBody, setReviewBody] = useState('');
   const [reviewRating, setReviewRating] = useState(5);
   const [activeImage, setActiveImage] = useState<string>('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [claimingPreorder, setClaimingPreorder] = useState(false);
+  const [activeClaim, setActiveClaim] = useState<PreorderClaimRecord | null>(null);
+  const claimLockRef = useRef(false);
   
   const { addToCart } = useCart();
   const { isWishlisted, addToWishlist, removeFromWishlist } = useWishlist();
@@ -94,6 +106,18 @@ export function ProductDetails() {
     }).finally(() => setLoading(false));
   }, [id]);
 
+  useEffect(() => {
+    if (!product?.is_preorder || !product?.preorder_starts_at) return;
+    const target = new Date(product.preorder_starts_at).getTime();
+    if (Number.isNaN(target) || target <= Date.now()) return;
+    const tick = setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      if (target <= now) clearInterval(tick);
+    }, target - Date.now() < 65000 ? 100 : 1000);
+    return () => clearInterval(tick);
+  }, [product?.id, product?.is_preorder, product?.preorder_starts_at]);
+
   if (loading) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center space-y-4">
@@ -118,8 +142,53 @@ export function ProductDetails() {
   }
 
   const isOutOfStock = product.stock_quantity !== undefined ? product.stock_quantity <= 0 : !product.inStock;
+  const isPreorder = Boolean(product.is_preorder);
+  const preorderStartsMs = product.preorder_starts_at ? new Date(product.preorder_starts_at).getTime() : 0;
+  const preorderWaitMs = isPreorder && preorderStartsMs > nowMs ? preorderStartsMs - nowMs : 0;
+  const isPreorderUpcoming = preorderWaitMs > 0;
+  const preorderMaxPerUser = Math.max(1, Number(product.preorder_max_per_user ?? 1));
+
+  const formatWait = (ms: number) => {
+    const totalSec = Math.floor(ms / 1000);
+    const d = Math.floor(totalSec / 86400);
+    const h = Math.floor((totalSec % 86400) / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    const tenths = Math.floor((ms % 1000) / 100);
+    if (d > 0) return `${d}d ${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m`;
+    if (totalSec < 60) return `00:${String(s).padStart(2, '0')}.${tenths}s`;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  const handleTapPreorder = async () => {
+    if (!user) {
+      navigate(`/login?redirect=/product/${product.id}`);
+      return;
+    }
+    if (claimLockRef.current) return;
+    claimLockRef.current = true;
+    setClaimingPreorder(true);
+    try {
+      const claim = await claimPreorderSlot(product.id, Math.min(quantity, preorderMaxPerUser));
+      setActiveClaim(claim);
+      toast.success(`Spot #${claim.claim_rank} locked! Complete checkout within 30 minutes.`);
+      const refreshed = await fetchProduct(product.id).catch(() => null);
+      if (refreshed) setProduct(refreshed);
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not lock pre-order spot.');
+      const refreshed = await fetchProduct(product.id).catch(() => null);
+      if (refreshed) setProduct(refreshed);
+    } finally {
+      claimLockRef.current = false;
+      setClaimingPreorder(false);
+    }
+  };
 
   const handleAddToCart = (e: React.MouseEvent) => {
+    if (isPreorder) {
+      handleTapPreorder();
+      return;
+    }
     if (isOutOfStock) {
       toast.error('This product is currently out of stock');
       return;
@@ -310,28 +379,65 @@ export function ProductDetails() {
               )}
             </div>
 
-            {/* Inventory Status */}
-            <div className="mb-10 p-5 bg-gray-50 dark:bg-gray-900 rounded-3xl border border-gray-200 dark:border-gray-800 inline-block">
-              {isOutOfStock ? (
-                <div className="flex items-center text-rose-700 dark:text-rose-400 font-extrabold text-xs uppercase tracking-wider">
-                  <div className="w-2.5 h-2.5 bg-rose-600 rounded-full mr-3" aria-hidden="true" />
-                  Currently Out of Stock
+            {/* Inventory / Pre-Order Status */}
+            {isPreorder ? (
+              <div className="mb-8 p-5 bg-amber-50 dark:bg-amber-950/30 rounded-3xl border border-amber-300 dark:border-amber-800 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-900 dark:text-amber-200">
+                    <Clock className="w-4 h-4 text-amber-700 dark:text-amber-300" aria-hidden="true" />
+                    Early Access Pre-Order
+                  </span>
+                  <span className="text-xs font-bold text-slate-900 dark:text-white tabular-nums">
+                    {isOutOfStock ? 'All slots claimed' : `${product.stock_quantity ?? 0} slots remaining`}
+                  </span>
                 </div>
-              ) : (
-                <div className="space-y-2.5">
-                  <div className="flex items-center text-green-700 dark:text-green-400 font-extrabold text-xs uppercase tracking-wider">
-                    <div className="w-2.5 h-2.5 bg-green-600 rounded-full mr-3" aria-hidden="true" />
-                    Available In Store
+                <div className="text-xs text-slate-700 dark:text-slate-300 flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-amber-700 dark:text-amber-300" aria-hidden="true" />
+                    Releases:{' '}
+                    <strong className="text-slate-900 dark:text-white">
+                      {product.preorder_release_date
+                        ? new Date(`${String(product.preorder_release_date).slice(0, 10)}T00:00:00`).toLocaleDateString('en-NG', {
+                            month: 'short',
+                            day: 'numeric',
+                            year: 'numeric',
+                          })
+                        : 'Announced soon'}
+                    </strong>
+                  </span>
+                  <span className="tabular-nums">
+                    Limit: <strong className="text-slate-900 dark:text-white">{preorderMaxPerUser} per buyer</strong>
+                  </span>
+                </div>
+                {isPreorderUpcoming && (
+                  <p className="text-xs font-bold text-primary dark:text-blue-400 tabular-nums pt-1">
+                    Drop opens in {formatWait(preorderWaitMs)}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="mb-10 p-5 bg-gray-50 dark:bg-gray-900 rounded-3xl border border-gray-200 dark:border-gray-800 inline-block">
+                {isOutOfStock ? (
+                  <div className="flex items-center text-rose-700 dark:text-rose-400 font-extrabold text-xs uppercase tracking-wider">
+                    <div className="w-2.5 h-2.5 bg-rose-600 rounded-full mr-3" aria-hidden="true" />
+                    Currently Out of Stock
                   </div>
-                  {product.stock_quantity !== undefined && product.stock_quantity <= 5 && (
-                    <div className="inline-flex items-center bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200 border border-amber-400 dark:border-amber-700 px-3 py-1.5 rounded-xl text-xs font-extrabold">
-                      <AlertTriangle className="w-4 h-4 mr-2 shrink-0" aria-hidden="true" />
-                      Low Stock Alert: Only {product.stock_quantity} left
+                ) : (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center text-green-700 dark:text-green-400 font-extrabold text-xs uppercase tracking-wider">
+                      <div className="w-2.5 h-2.5 bg-green-600 rounded-full mr-3" aria-hidden="true" />
+                      Available In Store
                     </div>
-                  )}
-                </div>
-              )}
-            </div>
+                    {product.stock_quantity !== undefined && product.stock_quantity <= 5 && (
+                      <div className="inline-flex items-center bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200 border border-amber-400 dark:border-amber-700 px-3 py-1.5 rounded-xl text-xs font-extrabold">
+                        <AlertTriangle className="w-4 h-4 mr-2 shrink-0" aria-hidden="true" />
+                        Low Stock Alert: Only {product.stock_quantity} left
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="mb-10 text-gray-700 dark:text-gray-300 font-medium leading-relaxed max-w-xl">
               {product.description}
@@ -356,24 +462,50 @@ export function ProductDetails() {
                     type="button"
                     whileTap={{ scale: 0.9 }}
                     aria-label="Increase quantity"
-                    onClick={() => setQuantity(quantity + 1)}
+                    onClick={() =>
+                      setQuantity(
+                        isPreorder ? Math.min(preorderMaxPerUser, quantity + 1) : quantity + 1
+                      )
+                    }
                     className="w-11 h-11 flex items-center justify-center hover:bg-white dark:hover:bg-gray-900 rounded-xl transition-all font-bold"
                   >
                     <Plus className="w-4 h-4 text-gray-900 dark:text-white" aria-hidden="true" />
                   </motion.button>
                 </div>
 
-                <motion.button
-                  type="button"
-                  whileHover={{ scale: 1.01 }}
-                  whileTap={{ scale: 0.98 }}
-                  onClick={handleAddToCart}
-                  disabled={isOutOfStock}
-                  className="flex-1 min-w-0 sm:min-w-[200px] h-14 sm:h-16 bg-primary text-primary-foreground hover:bg-primary/90 rounded-2xl font-black text-base shadow-xl transition-all flex items-center justify-center gap-3 disabled:opacity-50 px-5"
-                >
-                  <ShoppingCart className="w-5 h-5" aria-hidden="true" />
-                  {isOutOfStock ? 'Sold Out' : 'Add to Cart'}
-                </motion.button>
+                {isPreorder ? (
+                  <motion.button
+                    type="button"
+                    whileHover={{ scale: 1.01 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={handleTapPreorder}
+                    disabled={isOutOfStock || isPreorderUpcoming || claimingPreorder}
+                    className="flex-1 min-w-0 sm:min-w-[200px] h-14 sm:h-16 bg-primary text-primary-foreground hover:bg-primary/90 rounded-2xl font-black text-base shadow-xl transition-all flex items-center justify-center gap-3 disabled:opacity-50 px-5 whitespace-nowrap"
+                  >
+                    <Zap className="w-5 h-5" aria-hidden="true" />
+                    {claimingPreorder
+                      ? 'Locking Spot...'
+                      : isOutOfStock
+                      ? 'Sold Out'
+                      : isPreorderUpcoming
+                      ? `Opens in ${formatWait(preorderWaitMs)}`
+                      : user
+                      ? 'Tap to Pre-Order'
+                      : 'Sign In to Pre-Order'}
+                  </motion.button>
+                ) : (
+                  <motion.button
+                    type="button"
+                    whileHover={{ scale: 1.01 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={handleAddToCart}
+                    disabled={isOutOfStock}
+                    className="flex-1 min-w-0 sm:min-w-[200px] h-14 sm:h-16 bg-primary text-primary-foreground hover:bg-primary/90 rounded-2xl font-black text-base shadow-xl transition-all flex items-center justify-center gap-3 disabled:opacity-50 px-5"
+                  >
+                    <ShoppingCart className="w-5 h-5" aria-hidden="true" />
+                    {isOutOfStock ? 'Sold Out' : 'Add to Cart'}
+                  </motion.button>
+                )}
 
                 <div className="flex gap-3">
                     <motion.button
@@ -534,6 +666,19 @@ export function ProductDetails() {
           </div>
         </div>
       </div>
+
+      <PreOrderCheckoutModal
+        isOpen={Boolean(activeClaim)}
+        onClose={() => setActiveClaim(null)}
+        claim={activeClaim}
+        product={product}
+        onCompleted={() => {
+          fetchProduct(product.id).then((p) => p && setProduct(p)).catch(() => {});
+        }}
+        onCancelled={() => {
+          fetchProduct(product.id).then((p) => p && setProduct(p)).catch(() => {});
+        }}
+      />
     </div>
   );
 }

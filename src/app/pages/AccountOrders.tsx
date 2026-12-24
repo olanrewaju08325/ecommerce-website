@@ -9,9 +9,11 @@ import {
   fetchMyRefundRequests,
   submitRefundRequest,
   uploadReturnEvidence,
+  fetchMyPreorderClaims,
   type RefundReasonType,
   type RefundRequestRecord,
   type RefundResolutionType,
+  type PreorderClaimRecord,
 } from '../../lib/api';
 import { formatNaira } from '../../lib/utils';
 import { validateImageUpload } from '../../lib/security';
@@ -46,6 +48,7 @@ export function AccountOrders() {
   const navigate = useNavigate();
   const [orders, setOrders] = useState<any[]>([]);
   const [refundRequests, setRefundRequests] = useState<RefundRequestRecord[]>([]);
+  const [preorderClaims, setPreorderClaims] = useState<PreorderClaimRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedOrders, setExpandedOrders] = useState<string[]>([]);
   const [cancelConfirm, setCancelConfirm] = useState<string | null>(null);
@@ -68,12 +71,14 @@ export function AccountOrders() {
   const loadOrderData = async () => {
     if (!user) return;
     try {
-      const [ordList, refList] = await Promise.all([
+      const [ordList, refList, claimList] = await Promise.all([
         fetchOrders(user.id),
         fetchMyRefundRequests(user.id),
+        fetchMyPreorderClaims(user.id).catch(() => []),
       ]);
       setOrders(ordList || []);
       setRefundRequests(refList || []);
+      setPreorderClaims(claimList || []);
     } catch (e) {
       console.error(e);
     } finally {
@@ -184,14 +189,22 @@ export function AccountOrders() {
   };
 
   const handleRepurchase = (order: any) => {
+    if (order.is_preorder) {
+      navigate('/pre-orders');
+      return;
+    }
     if (!order.order_items?.length) return;
     let count = 0;
     order.order_items.forEach((item: any) => {
-      if (item.product) {
+      if (item.product && !item.product.is_preorder) {
         addToCart({ ...item.product, price: item.unit_price }, item.quantity);
         count++;
       }
     });
+    if (count === 0) {
+      navigate('/pre-orders');
+      return;
+    }
     toast.success(`${count} item${count !== 1 ? 's' : ''} added to cart!`);
     navigate('/cart');
   };
@@ -517,6 +530,8 @@ export function AccountOrders() {
             const isPending = order.status?.toLowerCase() === 'pending';
             const isPaid = order.payment_status === 'confirmed';
             const refundReq = refundRequests.find((r) => r.order_id === order.id);
+            const preorderClaim = preorderClaims.find((c) => c.order_id === order.id);
+            const needsPreorderCheckout = Boolean(preorderClaim && preorderClaim.status === 'reserved' && isPending);
 
             return (
               <div
@@ -551,6 +566,11 @@ export function AccountOrders() {
                         {order.created_at && !Number.isNaN(new Date(order.created_at).getTime())
                           ? format(new Date(order.created_at), 'MMM dd, yyyy')
                           : 'Recent Order'}
+                        {order.is_preorder && (
+                          <span className="ml-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                            · Pre-Order{preorderClaim?.claim_rank ? ` Spot #${preorderClaim.claim_rank}` : ''}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -734,7 +754,16 @@ export function AccountOrders() {
                         <ExternalLink className="w-3 h-3 ml-1" aria-hidden="true" />
                       </Link>
                       <div className="flex flex-wrap gap-3">
-                        {isPending && (
+                        {needsPreorderCheckout && (
+                          <Link
+                            to="/pre-orders"
+                            className="px-5 py-2 bg-amber-600 text-white rounded-xl text-xs font-bold hover:bg-amber-700 transition-all inline-flex items-center gap-1.5"
+                          >
+                            <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                            Finish Pre-Order Checkout
+                          </Link>
+                        )}
+                        {isPending && !needsPreorderCheckout && (
                           <a
                             href={buildWhatsAppOrderUrl(
                               settings.whatsapp_number,
@@ -788,7 +817,7 @@ export function AccountOrders() {
                           className="px-6 py-2 bg-primary text-primary-foreground rounded-xl text-xs font-bold hover:bg-primary/90 transition-all flex items-center gap-2 shadow-sm"
                         >
                           <ShoppingCart className="w-3.5 h-3.5" aria-hidden="true" />
-                          Repurchase Items
+                          {order.is_preorder ? 'View Pre-Orders' : 'Repurchase Items'}
                         </button>
                       </div>
                     </div>

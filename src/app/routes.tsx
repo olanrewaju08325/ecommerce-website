@@ -29,6 +29,7 @@ const ForgotPassword = lazy(() => import('./pages/ForgotPassword').then((m) => (
 const ResetPassword = lazy(() => import('./pages/ResetPassword').then((m) => ({ default: m.ResetPassword })));
 const AccessDenied = lazy(() => import('./pages/AccessDenied').then((m) => ({ default: m.AccessDenied })));
 const Testimonials = lazy(() => import('./pages/Testimonials').then((m) => ({ default: m.Testimonials })));
+const PreOrders = lazy(() => import('./pages/PreOrders').then((m) => ({ default: m.PreOrders })));
 
 function PageLoader() {
   return (
@@ -57,6 +58,7 @@ export const router = createBrowserRouter([
       { path: 'categories', element: withSuspense(<Categories />) },
       { path: 'contact', element: withSuspense(<Contact />) },
       { path: 'promotions', element: withSuspense(<Promotions />) },
+      { path: 'pre-orders', element: withSuspense(<PreOrders />) },
       { path: 'compare', element: withSuspense(<Comparison />) },
       { path: 'track-order', element: withSuspense(<TrackOrder />) },
       { path: 'testimonials', element: withSuspense(<Testimonials />) },

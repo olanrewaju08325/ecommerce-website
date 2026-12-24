@@ -40,6 +40,7 @@ export function Navbar() {
   const navLinks = [
     { path: '/', label: 'Home' },
     { path: '/shop', label: 'Shop' },
+    { path: '/pre-orders', label: 'Pre-Orders' },
     { path: '/promotions', label: 'Flash Sales' },
     { path: '/track-order', label: 'Track Order' },
     { path: '/categories', label: 'Categories' },
@@ -120,12 +121,12 @@ export function Navbar() {
             </Link>
 
             {/* Desktop Navigation */}
-            <div className="hidden lg:flex items-center space-x-6 shrink-0">
+            <div className="hidden lg:flex items-center space-x-5 shrink-0">
               {navLinks.map(link => (
                 <Link
                   key={link.path}
                   to={link.path}
-                  className={`transition-colors text-sm font-semibold ${
+                  className={`transition-colors text-sm font-semibold whitespace-nowrap ${
                     isActive(link.path)
                       ? 'text-primary dark:text-blue-400'
                       : 'text-gray-700 dark:text-gray-200 hover:text-primary dark:hover:text-blue-400'

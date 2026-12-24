@@ -1784,4 +1784,682 @@ GRANT EXECUTE ON FUNCTION public.auto_cancel_stale_unpaid_orders(integer) TO aut
 -- Reload PostgREST schema cache so new refund_requests table & RPCs are live immediately
 NOTIFY pgrst, 'reload schema';
 
+-- =====================================================================
+-- 19. ATOMIC FASTEST-TAP PRE-ORDERS SYSTEM (SERVER LOCK + MILLISECOND RANK)
+-- =====================================================================
+-- Covers:
+--   19A. Pre-Order columns on products & orders + preorder_claims table + RLS
+--   19B. Expired hold cleanup + atomic claim_preorder_secure() fastest-tap RPC
+--   19C. Pre-Order checkout completion, cancellation & order sync triggers
+--   19D. Block Pre-Order items from normal Cart checkout (create_order_secure)
+
+-- 19A. Pre-Order Columns, Claims Table & RLS
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS is_preorder boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS preorder_release_date date,
+  ADD COLUMN IF NOT EXISTS preorder_starts_at timestamptz,
+  ADD COLUMN IF NOT EXISTS preorder_max_per_user integer NOT NULL DEFAULT 1;
+
+ALTER TABLE public.products
+  DROP CONSTRAINT IF EXISTS products_preorder_max_per_user_check;
+ALTER TABLE public.products
+  ADD CONSTRAINT products_preorder_max_per_user_check CHECK (preorder_max_per_user >= 1);
+
+ALTER TABLE public.orders
+  ADD COLUMN IF NOT EXISTS is_preorder boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS preorder_release_date date;
+
+CREATE TABLE IF NOT EXISTS public.preorder_claims (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  product_id  uuid NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
+  order_id    uuid NOT NULL UNIQUE REFERENCES public.orders(id) ON DELETE CASCADE,
+  customer_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  quantity    integer NOT NULL CHECK (quantity >= 1),
+  unit_price  numeric NOT NULL CHECK (unit_price >= 0),
+  claim_rank  integer NOT NULL CHECK (claim_rank >= 1),
+  claimed_at  timestamptz NOT NULL DEFAULT clock_timestamp(),
+  expires_at  timestamptz NOT NULL,
+  status      text NOT NULL DEFAULT 'reserved'
+              CHECK (status IN ('reserved', 'payment_submitted', 'confirmed', 'expired', 'cancelled')),
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_preorder_claims_product_rank
+  ON public.preorder_claims (product_id, claimed_at ASC, claim_rank ASC);
+
+CREATE INDEX IF NOT EXISTS idx_preorder_claims_customer
+  ON public.preorder_claims (customer_id, claimed_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_preorder_claims_expiry
+  ON public.preorder_claims (status, expires_at);
+
+ALTER TABLE public.preorder_claims ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "preorder_claims_self_read" ON public.preorder_claims;
+DROP POLICY IF EXISTS "preorder_claims_admin_all" ON public.preorder_claims;
+
+CREATE POLICY "preorder_claims_self_read" ON public.preorder_claims
+  FOR SELECT USING (auth.uid() = customer_id);
+
+CREATE POLICY "preorder_claims_admin_all" ON public.preorder_claims
+  FOR ALL USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+-- 19B. Expired Hold Cleanup + Atomic Fastest-Tap Claim RPC
+DROP FUNCTION IF EXISTS public.release_expired_preorder_holds(uuid);
+CREATE OR REPLACE FUNCTION public.release_expired_preorder_holds(
+  p_product_id uuid DEFAULT NULL
+) RETURNS integer AS $lima_po_holds$
+DECLARE
+  v_claim record;
+  v_count integer := 0;
+BEGIN
+  IF NOT public.is_admin()
+     AND current_user NOT IN ('postgres', 'supabase_admin', 'service_role')
+     AND COALESCE(current_setting('app.allow_preorder_cleanup', true), '') <> 'true' THEN
+    RAISE EXCEPTION 'Only store admins can run global pre-order hold cleanup.';
+  END IF;
+
+  PERFORM set_config('app.allow_order_mutation', 'true', true);
+
+  FOR v_claim IN
+    SELECT pc.id, pc.order_id
+    FROM public.preorder_claims pc
+    WHERE pc.status = 'reserved'
+      AND pc.expires_at <= clock_timestamp()
+      AND (p_product_id IS NULL OR pc.product_id = p_product_id)
+    FOR UPDATE SKIP LOCKED
+  LOOP
+    UPDATE public.preorder_claims
+    SET status = 'expired', updated_at = clock_timestamp()
+    WHERE id = v_claim.id;
+
+    UPDATE public.orders
+    SET
+      status = 'cancelled',
+      admin_note = COALESCE(admin_note || ' | ', '') || 'Pre-order 30-minute hold expired'
+    WHERE id = v_claim.order_id
+      AND status = 'pending';
+
+    v_count := v_count + 1;
+  END LOOP;
+
+  RETURN v_count;
+END;
+$lima_po_holds$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+REVOKE ALL ON FUNCTION public.release_expired_preorder_holds(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.release_expired_preorder_holds(uuid) TO authenticated;
+
+DROP FUNCTION IF EXISTS public.claim_preorder_secure(uuid, integer);
+CREATE OR REPLACE FUNCTION public.claim_preorder_secure(
+  p_product_id uuid,
+  p_quantity   integer DEFAULT 1
+) RETURNS public.preorder_claims AS $lima_po_claim$
+DECLARE
+  v_user_id      uuid := auth.uid();
+  v_product      public.products%ROWTYPE;
+  v_profile      record;
+  v_existing_qty integer := 0;
+  v_unit_price   numeric;
+  v_next_rank    integer := 1;
+  v_claim_time   timestamptz;
+  v_expires_at   timestamptz;
+  v_order_id     uuid;
+  v_claim_row    public.preorder_claims%ROWTYPE;
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'Please sign in before tapping to pre-order.';
+  END IF;
+
+  IF p_quantity IS NULL OR p_quantity < 1 OR p_quantity > 20 THEN
+    RAISE EXCEPTION 'Invalid pre-order quantity requested.';
+  END IF;
+
+  -- Serialize simultaneous millisecond taps strictly at database row level
+  SELECT * INTO v_product
+  FROM public.products
+  WHERE id = p_product_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Pre-order product not found.';
+  END IF;
+
+  IF NOT COALESCE(v_product.is_preorder, false) THEN
+    RAISE EXCEPTION 'This product is not configured as a pre-order drop.';
+  END IF;
+
+  IF v_product.preorder_starts_at IS NOT NULL AND v_product.preorder_starts_at > clock_timestamp() THEN
+    RAISE EXCEPTION 'This pre-order drop has not opened yet. Please wait for the countdown to hit zero.';
+  END IF;
+
+  -- Reclaim any expired 30-min unpaid holds for this product immediately
+  PERFORM set_config('app.allow_preorder_cleanup', 'true', true);
+  PERFORM public.release_expired_preorder_holds(p_product_id);
+
+  -- Refresh locked row values after reclaiming holds
+  SELECT * INTO v_product
+  FROM public.products
+  WHERE id = p_product_id
+  FOR UPDATE;
+
+  IF COALESCE(v_product.stock_quantity, 0) < p_quantity THEN
+    IF COALESCE(v_product.stock_quantity, 0) = 0 THEN
+      RAISE EXCEPTION 'Too late — someone else tapped slightly faster and claimed the last slot!';
+    ELSE
+      RAISE EXCEPTION 'Only % slot(s) remaining for this pre-order.', COALESCE(v_product.stock_quantity, 0);
+    END IF;
+  END IF;
+
+  SELECT COALESCE(SUM(quantity), 0)::integer INTO v_existing_qty
+  FROM public.preorder_claims
+  WHERE product_id = p_product_id
+    AND customer_id = v_user_id
+    AND status IN ('reserved', 'payment_submitted', 'confirmed');
+
+  IF (v_existing_qty + p_quantity) > GREATEST(COALESCE(v_product.preorder_max_per_user, 1), 1) THEN
+    RAISE EXCEPTION 'Buyer limit reached: maximum % unit(s) allowed per customer for this drop.', GREATEST(COALESCE(v_product.preorder_max_per_user, 1), 1);
+  END IF;
+
+  v_unit_price := CASE
+    WHEN v_product.sale_price IS NOT NULL AND v_product.sale_price < v_product.price
+    THEN v_product.sale_price
+    ELSE v_product.price
+  END;
+
+  v_claim_time := clock_timestamp();
+  v_expires_at := v_claim_time + interval '30 minutes';
+
+  SELECT COALESCE(MAX(claim_rank), 0) + 1 INTO v_next_rank
+  FROM public.preorder_claims
+  WHERE product_id = p_product_id;
+
+  SELECT full_name, phone, address INTO v_profile
+  FROM public.profiles
+  WHERE id = v_user_id;
+
+  UPDATE public.products
+  SET
+    stock_quantity = stock_quantity - p_quantity,
+    in_stock = (stock_quantity - p_quantity) > 0
+  WHERE id = p_product_id;
+
+  INSERT INTO public.orders (
+    customer_id,
+    status,
+    total_amount,
+    shipping_fee,
+    customer_name,
+    customer_phone,
+    delivery_address,
+    shipping_location,
+    payment_method,
+    payment_status,
+    whatsapp_sent,
+    is_preorder,
+    preorder_release_date,
+    admin_note
+  )
+  VALUES (
+    v_user_id,
+    'pending',
+    v_unit_price * p_quantity,
+    0,
+    NULLIF(TRIM(COALESCE(v_profile.full_name, '')), ''),
+    NULLIF(TRIM(COALESCE(v_profile.phone, '')), ''),
+    NULLIF(TRIM(COALESCE(v_profile.address, '')), ''),
+    'Berger',
+    'Manual Bank Transfer',
+    'pending_verification',
+    false,
+    true,
+    v_product.preorder_release_date,
+    'Pre-Order Spot #' || v_next_rank || ' locked at ' || to_char(v_claim_time AT TIME ZONE 'UTC', 'HH24:MI:SS.MS "UTC"')
+  )
+  RETURNING id INTO v_order_id;
+
+  INSERT INTO public.order_items (order_id, product_id, quantity, unit_price, product_name)
+  VALUES (v_order_id, p_product_id, p_quantity, v_unit_price, v_product.name);
+
+  INSERT INTO public.preorder_claims (
+    product_id,
+    order_id,
+    customer_id,
+    quantity,
+    unit_price,
+    claim_rank,
+    claimed_at,
+    expires_at,
+    status
+  )
+  VALUES (
+    p_product_id,
+    v_order_id,
+    v_user_id,
+    p_quantity,
+    v_unit_price,
+    v_next_rank,
+    v_claim_time,
+    v_expires_at,
+    'reserved'
+  )
+  RETURNING * INTO v_claim_row;
+
+  RETURN v_claim_row;
+END;
+$lima_po_claim$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+REVOKE ALL ON FUNCTION public.claim_preorder_secure(uuid, integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.claim_preorder_secure(uuid, integer) TO authenticated;
+
+-- 19C. Pre-Order Checkout Completion, Cancel & Order Sync Triggers
+DROP FUNCTION IF EXISTS public.complete_preorder_checkout_secure(uuid, text, text, text, uuid, text, numeric, text, text, text);
+CREATE OR REPLACE FUNCTION public.complete_preorder_checkout_secure(
+  p_claim_id            uuid,
+  p_customer_name       text,
+  p_customer_phone      text,
+  p_delivery_address    text,
+  p_shipping_zone_id    uuid DEFAULT NULL,
+  p_shipping_location   text DEFAULT NULL,
+  p_shipping_fee        numeric DEFAULT 0,
+  p_payment_method      text DEFAULT 'Manual Bank Transfer',
+  p_payment_reference   text DEFAULT NULL,
+  p_payment_receipt_url text DEFAULT NULL
+) RETURNS jsonb AS $lima_po_finish$
+DECLARE
+  v_user_id   uuid := auth.uid();
+  v_claim     public.preorder_claims%ROWTYPE;
+  v_shipping  numeric := GREATEST(COALESCE(p_shipping_fee, 0), 0);
+  v_zone_name text := COALESCE(NULLIF(TRIM(p_shipping_location), ''), 'Berger');
+  v_total     numeric;
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'Please sign in to complete your pre-order.';
+  END IF;
+
+  IF LENGTH(COALESCE(p_customer_name, '')) < 2 OR LENGTH(p_customer_name) > 150
+     OR LENGTH(COALESCE(p_customer_phone, '')) < 6 OR LENGTH(p_customer_phone) > 40
+     OR LENGTH(COALESCE(p_delivery_address, '')) < 4 OR LENGTH(p_delivery_address) > 500
+     OR LENGTH(COALESCE(p_payment_reference, '')) > 200
+     OR LENGTH(COALESCE(p_payment_receipt_url, '')) > 400 THEN
+    RAISE EXCEPTION 'Please check your delivery and payment details.';
+  END IF;
+
+  SELECT * INTO v_claim
+  FROM public.preorder_claims
+  WHERE id = p_claim_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Pre-order claim not found.';
+  END IF;
+
+  IF v_claim.customer_id <> v_user_id AND NOT public.is_admin() THEN
+    RAISE EXCEPTION 'You are not allowed to update this pre-order spot.';
+  END IF;
+
+  IF v_claim.status <> 'reserved' THEN
+    RAISE EXCEPTION 'This pre-order spot is already %.', v_claim.status;
+  END IF;
+
+  IF v_claim.expires_at <= clock_timestamp() THEN
+    PERFORM set_config('app.allow_preorder_cleanup', 'true', true);
+    PERFORM public.release_expired_preorder_holds(v_claim.product_id);
+    RAISE EXCEPTION 'Your 30-minute hold expired before checkout was completed.';
+  END IF;
+
+  IF p_payment_receipt_url IS NOT NULL AND TRIM(p_payment_receipt_url) <> '' THEN
+    IF NOT (
+      p_payment_receipt_url LIKE (v_claim.customer_id::text || '/%')
+      AND p_payment_receipt_url !~ '\.\.'
+    ) THEN
+      RAISE EXCEPTION 'Invalid receipt upload path.';
+    END IF;
+  END IF;
+
+  IF p_shipping_zone_id IS NOT NULL THEN
+    SELECT fee, name INTO v_shipping, v_zone_name
+    FROM public.shipping_zones
+    WHERE id = p_shipping_zone_id AND active = true;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Selected shipping location is no longer available.';
+    END IF;
+  END IF;
+
+  v_total := GREATEST((v_claim.unit_price * v_claim.quantity) + v_shipping, 0);
+
+  PERFORM set_config('app.allow_order_mutation', 'true', true);
+  UPDATE public.orders
+  SET
+    customer_name       = TRIM(p_customer_name),
+    customer_phone      = TRIM(p_customer_phone),
+    delivery_address    = TRIM(p_delivery_address),
+    shipping_location   = v_zone_name,
+    shipping_fee        = v_shipping,
+    total_amount        = v_total,
+    payment_method      = COALESCE(NULLIF(TRIM(p_payment_method), ''), 'Manual Bank Transfer'),
+    payment_reference   = NULLIF(TRIM(p_payment_reference), ''),
+    payment_receipt_url = NULLIF(TRIM(p_payment_receipt_url), ''),
+    whatsapp_sent       = true
+  WHERE id = v_claim.order_id;
+
+  UPDATE public.preorder_claims
+  SET status = 'payment_submitted', updated_at = clock_timestamp()
+  WHERE id = v_claim.id;
+
+  RETURN jsonb_build_object(
+    'order_id', v_claim.order_id,
+    'claim_id', v_claim.id,
+    'total_amount', v_total,
+    'shipping_fee', v_shipping,
+    'shipping_location', v_zone_name
+  );
+END;
+$lima_po_finish$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+REVOKE ALL ON FUNCTION public.complete_preorder_checkout_secure(uuid, text, text, text, uuid, text, numeric, text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.complete_preorder_checkout_secure(uuid, text, text, text, uuid, text, numeric, text, text, text) TO authenticated;
+
+DROP FUNCTION IF EXISTS public.cancel_preorder_claim_secure(uuid);
+CREATE OR REPLACE FUNCTION public.cancel_preorder_claim_secure(p_claim_id uuid)
+RETURNS jsonb AS $lima_po_cancel$
+DECLARE
+  v_claim public.preorder_claims%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Please sign in first.';
+  END IF;
+
+  SELECT * INTO v_claim
+  FROM public.preorder_claims
+  WHERE id = p_claim_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Pre-order claim not found.';
+  END IF;
+
+  IF v_claim.customer_id <> auth.uid() AND NOT public.is_admin() THEN
+    RAISE EXCEPTION 'Unauthorized request.';
+  END IF;
+
+  IF v_claim.status IN ('cancelled', 'expired') THEN
+    RETURN jsonb_build_object('claim_id', p_claim_id, 'status', v_claim.status);
+  END IF;
+
+  PERFORM set_config('app.allow_order_mutation', 'true', true);
+  UPDATE public.orders
+  SET status = 'cancelled'
+  WHERE id = v_claim.order_id;
+
+  UPDATE public.preorder_claims
+  SET status = 'cancelled', updated_at = clock_timestamp()
+  WHERE id = p_claim_id;
+
+  RETURN jsonb_build_object('claim_id', p_claim_id, 'status', 'cancelled');
+END;
+$lima_po_cancel$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+REVOKE ALL ON FUNCTION public.cancel_preorder_claim_secure(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.cancel_preorder_claim_secure(uuid) TO authenticated;
+
+-- Sync preorder_claims status whenever an order is cancelled or payment confirmed
+CREATE OR REPLACE FUNCTION public.sync_preorder_claim_on_order_change()
+RETURNS trigger AS $lima_po_sync$
+BEGIN
+  IF OLD.status IS DISTINCT FROM 'cancelled' AND NEW.status = 'cancelled' THEN
+    UPDATE public.preorder_claims
+    SET status = CASE WHEN status = 'expired' THEN 'expired' ELSE 'cancelled' END,
+        updated_at = clock_timestamp()
+    WHERE order_id = NEW.id
+      AND status NOT IN ('cancelled', 'expired');
+  ELSIF COALESCE(OLD.payment_status, '') <> 'confirmed' AND COALESCE(NEW.payment_status, '') = 'confirmed' THEN
+    UPDATE public.preorder_claims
+    SET status = 'confirmed',
+        updated_at = clock_timestamp()
+    WHERE order_id = NEW.id
+      AND status IN ('reserved', 'payment_submitted');
+  END IF;
+  RETURN NEW;
+END;
+$lima_po_sync$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+DROP TRIGGER IF EXISTS trg_sync_preorder_claim_on_order_change ON public.orders;
+CREATE TRIGGER trg_sync_preorder_claim_on_order_change
+  AFTER UPDATE ON public.orders
+  FOR EACH ROW EXECUTE PROCEDURE public.sync_preorder_claim_on_order_change();
+
+-- 19D. Block Pre-Order items from bypassing Drop Locks through Standard Cart
+CREATE OR REPLACE FUNCTION public.create_order_secure(
+  p_customer_id         UUID,
+  p_items               JSONB,
+  p_discount_code       TEXT DEFAULT NULL,
+  p_points_redeemed     INTEGER DEFAULT 0,
+  p_shipping_fee        NUMERIC DEFAULT 2000,
+  p_customer_name       TEXT DEFAULT NULL,
+  p_customer_phone      TEXT DEFAULT NULL,
+  p_delivery_address    TEXT DEFAULT NULL,
+  p_shipping_zone_id    UUID DEFAULT NULL,
+  p_shipping_location   TEXT DEFAULT NULL,
+  p_payment_method      TEXT DEFAULT NULL,
+  p_payment_reference   TEXT DEFAULT NULL,
+  p_payment_receipt_url TEXT DEFAULT NULL
+) RETURNS JSONB AS $lima_order$
+DECLARE
+  v_order_id           UUID;
+  v_item               RECORD;
+  v_unit_price         NUMERIC;
+  v_product_stock      INTEGER;
+  v_is_preorder        BOOLEAN;
+  v_subtotal           NUMERIC := 0;
+  v_discount_val       NUMERIC := 0;
+  v_final_total        NUMERIC;
+  v_points_rate        NUMERIC := 1;
+  v_points_val         NUMERIC := 0;
+  v_dc                 RECORD;
+  v_earned_points      INTEGER := 0;
+  v_effective_redeemed INTEGER := 0;
+  v_user_points        INTEGER := 0;
+  v_loyalty_enabled    TEXT := 'false';
+  v_shipping           NUMERIC := GREATEST(COALESCE(p_shipping_fee, 0), 0);
+  v_zone_name          TEXT := p_shipping_location;
+BEGIN
+  IF auth.uid() IS NULL OR (auth.uid() <> p_customer_id AND NOT public.is_admin()) THEN
+    RAISE EXCEPTION 'Unauthorized order request.';
+  END IF;
+
+  IF COALESCE(p_points_redeemed, 0) < 0 THEN
+    RAISE EXCEPTION 'Invalid points amount.';
+  END IF;
+
+  IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) < 1 OR jsonb_array_length(p_items) > 100 THEN
+    RAISE EXCEPTION 'Order must contain between 1 and 100 line items.';
+  END IF;
+
+  IF LENGTH(COALESCE(p_customer_name, '')) > 150
+     OR LENGTH(COALESCE(p_customer_phone, '')) > 40
+     OR LENGTH(COALESCE(p_delivery_address, '')) > 500
+     OR LENGTH(COALESCE(p_payment_reference, '')) > 200
+     OR LENGTH(COALESCE(p_payment_receipt_url, '')) > 400 THEN
+    RAISE EXCEPTION 'One or more order fields exceed allowed length.';
+  END IF;
+
+  IF p_payment_receipt_url IS NOT NULL AND TRIM(p_payment_receipt_url) <> '' THEN
+    IF NOT (
+      p_payment_receipt_url LIKE (p_customer_id::text || '/%')
+      AND p_payment_receipt_url !~ '\.\.'
+    ) THEN
+      RAISE EXCEPTION 'Invalid receipt upload path.';
+    END IF;
+  END IF;
+
+  IF p_shipping_zone_id IS NOT NULL THEN
+    SELECT fee, name INTO v_shipping, v_zone_name
+    FROM shipping_zones
+    WHERE id = p_shipping_zone_id AND active = true;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Selected shipping location is no longer available.';
+    END IF;
+  END IF;
+
+  SELECT loyalty_points INTO v_user_points
+  FROM profiles WHERE id = p_customer_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Customer profile not found.';
+  END IF;
+
+  SELECT LOWER(TRIM(COALESCE(value, 'false')))
+  INTO v_loyalty_enabled
+  FROM site_settings
+  WHERE key = 'loyalty_enabled';
+
+  IF v_loyalty_enabled = 'true' AND COALESCE(p_points_redeemed, 0) > 0 THEN
+    IF COALESCE(v_user_points, 0) < p_points_redeemed THEN
+      RAISE EXCEPTION 'Insufficient loyalty points.';
+    END IF;
+    SELECT COALESCE(NULLIF(value, '')::numeric, 1) INTO v_points_rate
+    FROM site_settings WHERE key = 'points_redemption_rate';
+    v_effective_redeemed := p_points_redeemed;
+    v_points_val := v_effective_redeemed * COALESCE(v_points_rate, 1);
+  ELSE
+    v_effective_redeemed := 0;
+    v_points_val := 0;
+  END IF;
+
+  FOR v_item IN SELECT * FROM jsonb_to_recordset(p_items) AS x(id UUID, quantity INTEGER) LOOP
+    IF v_item.quantity IS NULL OR v_item.quantity <= 0 THEN
+      RAISE EXCEPTION 'Invalid item quantity.';
+    END IF;
+
+    SELECT
+      CASE
+        WHEN sale_price IS NOT NULL
+          AND sale_price < price
+          AND (
+            is_flash_sale = false
+            OR (
+              (flash_sale_starts_at IS NULL OR flash_sale_starts_at <= now())
+              AND (flash_sale_ends_at IS NULL OR flash_sale_ends_at > now())
+            )
+          )
+        THEN sale_price
+        ELSE price
+      END,
+      stock_quantity,
+      COALESCE(is_preorder, false)
+    INTO v_unit_price, v_product_stock, v_is_preorder
+    FROM products WHERE id = v_item.id FOR UPDATE;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Product % not found.', v_item.id;
+    END IF;
+    IF v_is_preorder THEN
+      RAISE EXCEPTION 'Pre-order products must be claimed directly from the Pre-Orders page.';
+    END IF;
+    IF v_product_stock < v_item.quantity THEN
+      RAISE EXCEPTION 'Insufficient stock for product %.', v_item.id;
+    END IF;
+
+    v_subtotal := v_subtotal + (v_unit_price * v_item.quantity);
+
+    UPDATE products
+    SET
+      stock_quantity = stock_quantity - v_item.quantity,
+      in_stock = (stock_quantity - v_item.quantity) > 0
+    WHERE id = v_item.id;
+  END LOOP;
+
+  IF p_discount_code IS NOT NULL AND TRIM(p_discount_code) <> '' THEN
+    SELECT * INTO v_dc FROM discount_codes
+    WHERE code = UPPER(TRIM(p_discount_code))
+      AND active = true
+      AND (expires_at IS NULL OR expires_at > now())
+      AND (max_uses IS NULL OR uses_count < max_uses)
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Discount code is invalid, expired, or maxed out.';
+    END IF;
+    IF v_subtotal < COALESCE(v_dc.min_order, 0) THEN
+      RAISE EXCEPTION 'Minimum order amount not met for this discount code.';
+    END IF;
+
+    IF v_dc.type = 'percentage' THEN
+      v_discount_val := v_subtotal * (v_dc.value / 100);
+    ELSE
+      v_discount_val := v_dc.value;
+    END IF;
+
+    UPDATE discount_codes SET uses_count = uses_count + 1 WHERE id = v_dc.id;
+  END IF;
+
+  v_final_total := GREATEST(v_subtotal - v_discount_val - v_points_val + v_shipping, 0);
+
+  INSERT INTO orders (
+    customer_id, status, total_amount, discount_code,
+    points_redeemed, shipping_fee, customer_name, customer_phone,
+    delivery_address, shipping_location, payment_method, payment_reference,
+    payment_receipt_url, payment_status, whatsapp_sent
+  )
+  VALUES (
+    p_customer_id, 'pending', v_final_total, NULLIF(UPPER(TRIM(p_discount_code)), ''),
+    v_effective_redeemed, v_shipping, TRIM(p_customer_name), TRIM(p_customer_phone),
+    TRIM(p_delivery_address), v_zone_name, COALESCE(NULLIF(TRIM(p_payment_method), ''), 'Manual Bank Transfer'),
+    NULLIF(TRIM(p_payment_reference), ''), NULLIF(TRIM(p_payment_receipt_url), ''),
+    'pending_verification', true
+  )
+  RETURNING id INTO v_order_id;
+
+  FOR v_item IN SELECT * FROM jsonb_to_recordset(p_items) AS x(id UUID, quantity INTEGER) LOOP
+    INSERT INTO order_items (order_id, product_id, quantity, unit_price)
+    SELECT
+      v_order_id, id, v_item.quantity,
+      CASE
+        WHEN sale_price IS NOT NULL
+          AND sale_price < price
+          AND (
+            is_flash_sale = false
+            OR (
+              (flash_sale_starts_at IS NULL OR flash_sale_starts_at <= now())
+              AND (flash_sale_ends_at IS NULL OR flash_sale_ends_at > now())
+            )
+          )
+        THEN sale_price
+        ELSE price
+      END
+    FROM products WHERE id = v_item.id;
+  END LOOP;
+
+  IF v_loyalty_enabled = 'true' THEN
+    IF v_effective_redeemed > 0 THEN
+      INSERT INTO loyalty_transactions (user_id, order_id, type, points, description)
+      VALUES (p_customer_id, v_order_id, 'redeemed', -v_effective_redeemed, 'Redeemed on Order #' || left(v_order_id::text, 8));
+
+      PERFORM set_config('app.allow_points_update', 'true', true);
+      UPDATE profiles
+      SET loyalty_points = GREATEST(COALESCE(loyalty_points, 0) - v_effective_redeemed, 0)
+      WHERE id = p_customer_id;
+    END IF;
+    v_earned_points := 0;
+  ELSE
+    v_earned_points := 0;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'order_id', v_order_id,
+    'total_amount', v_final_total,
+    'shipping_fee', v_shipping,
+    'shipping_location', v_zone_name,
+    'earned_points', v_earned_points
+  );
+END;
+$lima_order$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+REVOKE ALL ON FUNCTION public.create_order_secure(UUID, JSONB, TEXT, INTEGER, NUMERIC, TEXT, TEXT, TEXT, UUID, TEXT, TEXT, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.create_order_secure(UUID, JSONB, TEXT, INTEGER, NUMERIC, TEXT, TEXT, TEXT, UUID, TEXT, TEXT, TEXT, TEXT) TO authenticated;
+
+NOTIFY pgrst, 'reload schema';
+
 

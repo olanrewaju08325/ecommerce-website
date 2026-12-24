@@ -9,9 +9,15 @@ export interface Product {
   rating: number;
   review_count: number;
   inStock: boolean;
+  in_stock?: boolean;
   stock_quantity: number;
   tags?: string[];
   is_flash_sale?: boolean;
+  flash_sale_ends_at?: string | null;
+  is_preorder?: boolean;
+  preorder_release_date?: string | null;
+  preorder_starts_at?: string | null;
+  preorder_max_per_user?: number | null;
   created_at?: string;
 }
 

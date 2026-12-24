@@ -3,6 +3,7 @@ import { format } from 'date-fns';
 export type AdminView =
   | 'dashboard'
   | 'orders'
+  | 'preorders'
   | 'refunds'
   | 'shipping-payment'
   | 'manage-products'

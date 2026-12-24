@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
-import { Star, ShoppingCart, Heart, Zap, Check, AlertTriangle } from 'lucide-react';
+import { Link, useNavigate } from 'react-router';
+import { Star, ShoppingCart, Heart, Zap, Check, AlertTriangle, Clock } from 'lucide-react';
 import { Product } from '../data/products';
 import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
@@ -14,12 +14,18 @@ interface ProductCardProps {
 }
 
 export function ProductCard({ product }: ProductCardProps) {
+  const navigate = useNavigate();
   const { addToCart } = useCart();
   const { isWishlisted, addToWishlist, removeFromWishlist } = useWishlist();
   const [isAdded, setIsAdded] = useState(false);
+  const isPreorder = Boolean(product.is_preorder);
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.preventDefault();
+    if (isPreorder) {
+      navigate('/pre-orders');
+      return;
+    }
     if (product.stock_quantity !== undefined && product.stock_quantity <= 0) {
       toast.error('Out of stock');
       return;
@@ -112,10 +118,14 @@ export function ProductCard({ product }: ProductCardProps) {
         )}
       </div>
 
-      <Link to={`/product/${product.id}`} className="flex flex-col flex-1">
-        <div className="mb-1.5 text-[11px] font-bold text-gray-600 dark:text-gray-300 uppercase tracking-wider flex items-center justify-between">
-          <span>{product.category}</span>
-          {product.is_flash_sale && <Zap className="w-3.5 h-3.5 text-amber-600 fill-amber-500" aria-label="Flash sale" />}
+      <Link to={isPreorder ? `/product/${product.id}` : `/product/${product.id}`} className="flex flex-col flex-1">
+        <div className="mb-1.5 text-[11px] font-bold text-gray-600 dark:text-gray-300 uppercase tracking-wider flex items-center justify-between gap-2">
+          <span className="truncate">{product.category}</span>
+          {isPreorder ? (
+            <span className="text-amber-700 dark:text-amber-400 font-extrabold whitespace-nowrap">Pre-Order</span>
+          ) : (
+            product.is_flash_sale && <Zap className="w-3.5 h-3.5 text-amber-600 fill-amber-500 shrink-0" aria-label="Flash sale" />
+          )}
         </div>
         <h3 className="text-gray-900 dark:text-white font-extrabold mb-3 line-clamp-2 group-hover:text-primary dark:group-hover:text-blue-400 transition-colors text-base sm:text-lg tracking-tight leading-snug">
           {product.name}
@@ -125,11 +135,11 @@ export function ProductCard({ product }: ProductCardProps) {
           <div className="flex flex-col min-w-0">
             {product.sale_price ? (
               <>
-                <div className="text-lg sm:text-xl font-black text-rose-700 dark:text-rose-400 tracking-tight">{formatNaira(product.sale_price)}</div>
-                <div className="text-xs text-gray-600 dark:text-gray-400 line-through font-semibold">{formatNaira(product.price)}</div>
+                <div className="text-lg sm:text-xl font-black text-rose-700 dark:text-rose-400 tracking-tight tabular-nums">{formatNaira(product.sale_price)}</div>
+                <div className="text-xs text-gray-600 dark:text-gray-400 line-through font-semibold tabular-nums">{formatNaira(product.price)}</div>
               </>
             ) : (
-              <div className="text-lg sm:text-xl font-black text-gray-900 dark:text-white tracking-tight">{formatNaira(product.price)}</div>
+              <div className="text-lg sm:text-xl font-black text-gray-900 dark:text-white tracking-tight tabular-nums">{formatNaira(product.price)}</div>
             )}
           </div>
           <motion.button
@@ -137,19 +147,31 @@ export function ProductCard({ product }: ProductCardProps) {
             whileHover={{ scale: 1.06 }}
             whileTap={{ scale: 0.94 }}
             onClick={handleAddToCart}
-            disabled={isOutOfStock}
-            aria-label={isOutOfStock ? `${product.name} is sold out` : isAdded ? `${product.name} added to cart` : `Add ${product.name} to cart`}
+            disabled={!isPreorder && isOutOfStock}
+            aria-label={
+              isPreorder
+                ? `Open pre-order drop for ${product.name}`
+                : isOutOfStock
+                ? `${product.name} is sold out`
+                : isAdded
+                ? `${product.name} added to cart`
+                : `Add ${product.name} to cart`
+            }
             className={`w-11 h-11 sm:w-12 sm:h-12 shrink-0 rounded-2xl flex items-center justify-center transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-md ${
               isAdded
                 ? 'bg-green-700 text-white'
                 : 'bg-primary text-primary-foreground hover:bg-primary/90'
             }`}
           >
-            {isAdded ? (
+            {isPreorder ? (
+              <Clock className="w-5 h-5" aria-hidden="true" />
+            ) : isAdded ? (
               <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 300, damping: 20 }}>
                 <Check className="w-5 h-5" aria-hidden="true" />
               </motion.div>
-            ) : <ShoppingCart className="w-5 h-5" aria-hidden="true" />}
+            ) : (
+              <ShoppingCart className="w-5 h-5" aria-hidden="true" />
+            )}
           </motion.button>
         </div>
       </Link>

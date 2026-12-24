@@ -56,11 +56,16 @@ function createInMemorySupabaseClient(): SupabaseClient {
   const tables: Record<string, Row[]> = {
     products: seedProducts.map((p, idx) => ({
       ...p,
-      stock_quantity: p.stock_quantity ?? 20,
+      stock_quantity: p.stock_quantity ?? (idx === 11 ? 5 : 20),
       is_flash_sale: p.is_flash_sale ?? idx < 2,
       sale_price: p.sale_price ?? (idx < 2 ? Math.round(p.price * 0.8) : undefined),
       flash_sale_ends_at:
         idx < 2 ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() : undefined,
+      is_preorder: idx === 11,
+      preorder_release_date:
+        idx === 11 ? new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) : null,
+      preorder_starts_at: null,
+      preorder_max_per_user: 1,
       product_images: [],
       created_at: p.created_at ?? new Date(Date.now() - idx * 86400000).toISOString(),
     })),
@@ -82,6 +87,7 @@ function createInMemorySupabaseClient(): SupabaseClient {
     notifications: [],
     admin_activity_log: [],
     refund_requests: [],
+    preorder_claims: [],
     shipping_zones: [
       {
         id: 'zone-berger',
@@ -632,6 +638,9 @@ function createInMemorySupabaseClient(): SupabaseClient {
           if (!product) {
             return { data: null, error: { message: `Product ${item.id} not found.` } };
           }
+          if (product.is_preorder) {
+            return { data: null, error: { message: `${product.name} is a Pre-Order item and must be claimed on the Pre-Orders page.` } };
+          }
           if ((product.stock_quantity ?? 0) < item.quantity) {
             return { data: null, error: { message: `Insufficient stock for ${product.name}.` } };
           }
@@ -750,6 +759,192 @@ function createInMemorySupabaseClient(): SupabaseClient {
         };
         getTable('refund_requests').push(row);
         return { data: row, error: null };
+      }
+      if (fnName === 'release_expired_preorder_holds') {
+        const productId = params?.p_product_id || null;
+        const nowMs = Date.now();
+        let released = 0;
+        for (const claim of getTable('preorder_claims')) {
+          if (
+            claim.status === 'reserved' &&
+            (!productId || claim.product_id === productId) &&
+            new Date(claim.expires_at).getTime() < nowMs
+          ) {
+            claim.status = 'expired';
+            const ord = getTable('orders').find((o) => o.id === claim.order_id);
+            if (ord && ord.status === 'pending' && ord.payment_status !== 'confirmed') {
+              ord.status = 'cancelled';
+            }
+            const prod = getTable('products').find((p) => p.id === claim.product_id);
+            if (prod) {
+              prod.stock_quantity = (prod.stock_quantity || 0) + Number(claim.quantity || 1);
+              prod.in_stock = prod.stock_quantity > 0;
+            }
+            released += 1;
+          }
+        }
+        return { data: released, error: null };
+      }
+      if (fnName === 'claim_preorder_secure') {
+        if (!currentSession?.user) {
+          return { data: null, error: { message: 'Please sign in to claim a pre-order.' } };
+        }
+        const product = getTable('products').find((p) => p.id === params.p_product_id);
+        if (!product || !product.is_preorder) {
+          return { data: null, error: { message: 'This item is not open for pre-order.' } };
+        }
+        const nowMs = Date.now();
+        for (const claim of getTable('preorder_claims')) {
+          if (
+            claim.status === 'reserved' &&
+            claim.product_id === product.id &&
+            new Date(claim.expires_at).getTime() < nowMs
+          ) {
+            claim.status = 'expired';
+            const ord = getTable('orders').find((o) => o.id === claim.order_id);
+            if (ord && ord.status === 'pending') ord.status = 'cancelled';
+            product.stock_quantity = (product.stock_quantity || 0) + Number(claim.quantity || 1);
+            product.in_stock = product.stock_quantity > 0;
+          }
+        }
+        if (product.preorder_starts_at && new Date(product.preorder_starts_at).getTime() > nowMs) {
+          return { data: null, error: { message: 'Pre-order opens soon. Please wait until the drop starts.' } };
+        }
+        const qty = Math.max(1, Number(params.p_quantity || 1));
+        const maxPerUser = Math.max(1, Number(product.preorder_max_per_user || 1));
+        const alreadyClaimed = getTable('preorder_claims')
+          .filter(
+            (c) =>
+              c.product_id === product.id &&
+              c.customer_id === currentSession.user.id &&
+              ['reserved', 'payment_submitted', 'confirmed'].includes(c.status)
+          )
+          .reduce((s, c) => s + Number(c.quantity || 0), 0);
+        if (alreadyClaimed + qty > maxPerUser) {
+          return {
+            data: null,
+            error: { message: `Limit reached: You can only pre-order up to ${maxPerUser} unit(s) of this item.` },
+          };
+        }
+        if ((product.stock_quantity ?? 0) < qty) {
+          return {
+            data: null,
+            error: { message: 'Too late — someone else tapped faster and claimed the last slot!' },
+          };
+        }
+        const unitPrice =
+          product.sale_price != null && Number(product.sale_price) < Number(product.price)
+            ? Number(product.sale_price)
+            : Number(product.price);
+        product.stock_quantity = Math.max(0, (product.stock_quantity ?? 0) - qty);
+        product.in_stock = product.stock_quantity > 0;
+        const orderId = generateId();
+        const claimId = generateId();
+        const nowIsoStr = new Date().toISOString();
+        const expiresIso = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+        const rank =
+          getTable('preorder_claims').filter(
+            (c) =>
+              c.product_id === product.id &&
+              ['reserved', 'payment_submitted', 'confirmed'].includes(c.status)
+          ).length + 1;
+        getTable('orders').push({
+          id: orderId,
+          customer_id: currentSession.user.id,
+          status: 'pending',
+          total_amount: unitPrice * qty,
+          shipping_fee: 0,
+          shipping_location: 'Berger',
+          payment_method: 'Manual Bank Transfer',
+          payment_status: 'pending_verification',
+          is_preorder: true,
+          preorder_release_date: product.preorder_release_date || null,
+          whatsapp_sent: false,
+          created_at: nowIsoStr,
+        });
+        getTable('order_items').push({
+          id: generateId(),
+          order_id: orderId,
+          product_id: product.id,
+          product_name: product.name,
+          quantity: qty,
+          unit_price: unitPrice,
+        });
+        const claimRow = {
+          id: claimId,
+          product_id: product.id,
+          order_id: orderId,
+          customer_id: currentSession.user.id,
+          quantity: qty,
+          unit_price: unitPrice,
+          claim_rank: rank,
+          claimed_at: nowIsoStr,
+          expires_at: expiresIso,
+          status: 'reserved',
+          created_at: nowIsoStr,
+          updated_at: nowIsoStr,
+        };
+        getTable('preorder_claims').push(claimRow);
+        return { data: claimRow, error: null };
+      }
+      if (fnName === 'complete_preorder_checkout_secure') {
+        const claim = getTable('preorder_claims').find((c) => c.id === params.p_claim_id);
+        if (!claim || !currentSession?.user || claim.customer_id !== currentSession.user.id) {
+          return { data: null, error: { message: 'Pre-order reservation not found.' } };
+        }
+        if (claim.status === 'expired' || claim.status === 'cancelled') {
+          return { data: null, error: { message: 'This pre-order reservation has expired or was cancelled.' } };
+        }
+        const order = getTable('orders').find((o) => o.id === claim.order_id);
+        if (!order) {
+          return { data: null, error: { message: 'Linked order not found.' } };
+        }
+        const zone = params.p_shipping_zone_id
+          ? getTable('shipping_zones').find((z) => z.id === params.p_shipping_zone_id && z.active)
+          : null;
+        const shipping = zone ? Number(zone.fee) : Math.max(0, Number(params.p_shipping_fee || 0));
+        const zoneName = zone ? zone.name : params.p_shipping_location || 'Berger';
+        const finalTotal = Number(claim.unit_price) * Number(claim.quantity) + shipping;
+        order.customer_name = params.p_customer_name;
+        order.customer_phone = params.p_customer_phone;
+        order.delivery_address = params.p_delivery_address;
+        order.shipping_fee = shipping;
+        order.shipping_location = zoneName;
+        order.total_amount = finalTotal;
+        order.payment_method = params.p_payment_method || 'Manual Bank Transfer';
+        order.payment_reference = params.p_payment_reference || null;
+        order.payment_receipt_url = params.p_payment_receipt_url || null;
+        order.whatsapp_sent = true;
+        claim.status = 'payment_submitted';
+        claim.updated_at = new Date().toISOString();
+        return {
+          data: {
+            order_id: order.id,
+            claim_id: claim.id,
+            total_amount: finalTotal,
+            shipping_fee: shipping,
+            shipping_location: zoneName,
+          },
+          error: null,
+        };
+      }
+      if (fnName === 'cancel_preorder_claim_secure') {
+        const claim = getTable('preorder_claims').find((c) => c.id === params.p_claim_id);
+        if (!claim || !currentSession?.user || claim.customer_id !== currentSession.user.id) {
+          return { data: null, error: { message: 'Pre-order reservation not found.' } };
+        }
+        if (claim.status === 'cancelled' || claim.status === 'expired') {
+          return { data: { claim_id: claim.id, status: claim.status }, error: null };
+        }
+        claim.status = 'cancelled';
+        const ord = getTable('orders').find((o) => o.id === claim.order_id);
+        if (ord && ord.status === 'pending') ord.status = 'cancelled';
+        const prod = getTable('products').find((p) => p.id === claim.product_id);
+        if (prod) {
+          prod.stock_quantity = (prod.stock_quantity || 0) + Number(claim.quantity || 1);
+          prod.in_stock = prod.stock_quantity > 0;
+        }
+        return { data: { claim_id: claim.id, status: 'cancelled' }, error: null };
       }
       return { data: null, error: { message: `Mock RPC "${fnName}" is not implemented.` } };
     },

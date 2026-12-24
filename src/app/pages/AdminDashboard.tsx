@@ -22,6 +22,7 @@ import {
   ExternalLink,
   FolderOpen,
   RotateCcw,
+  Clock,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -58,10 +59,13 @@ import {
   logAdminAction,
   fetchAllRefundRequests,
   updateRefundRequest,
+  fetchAllPreorderClaims,
+  releaseExpiredPreorderHolds,
   type ReviewRecord,
   type ReviewStatus,
   type RefundRequestRecord,
   type RefundStatus,
+  type PreorderClaimRecord,
 } from '../../lib/api';
 import { Product } from '../data/products';
 import { toast } from 'sonner';
@@ -97,6 +101,7 @@ import {
   AdminReviewsPanel,
 } from '../components/admin/AdminCatalogSupportPanels';
 import { AdminRefundsPanel } from '../components/admin/AdminRefundsPanel';
+import { AdminPreOrdersPanel } from '../components/admin/AdminPreOrdersPanel';
 
 export function AdminDashboard() {
   const { user, signOut } = useAuth();
@@ -113,6 +118,7 @@ export function AdminDashboard() {
   const [customers, setCustomers] = useState<any[]>([]);
   const [reviews, setReviews] = useState<ReviewRecord[]>([]);
   const [refundRequests, setRefundRequests] = useState<RefundRequestRecord[]>([]);
+  const [preorderClaims, setPreorderClaims] = useState<PreorderClaimRecord[]>([]);
   const [adminLogs, setAdminLogs] = useState<any[]>([]);
 
   const [loading, setLoading] = useState(true);
@@ -170,6 +176,7 @@ export function AdminDashboard() {
         reviewsRes,
         logsRes,
         refundsRes,
+        preorderClaimsRes,
       ] = await Promise.allSettled([
         fetchProducts({ limit: 200 }),
         fetchAllOrders(),
@@ -183,6 +190,7 @@ export function AdminDashboard() {
         fetchAllReviews(),
         fetchAdminLogs(),
         fetchAllRefundRequests(),
+        fetchAllPreorderClaims().catch(() => []),
       ]);
 
       if (prodRes.status === 'fulfilled') setProducts(prodRes.value.data || []);
@@ -223,6 +231,12 @@ export function AdminDashboard() {
         setRefundRequests(refundsRes.value || []);
       } else {
         setRefundRequests([]);
+      }
+
+      if (preorderClaimsRes.status === 'fulfilled') {
+        setPreorderClaims(preorderClaimsRes.value || []);
+      } else {
+        setPreorderClaims([]);
       }
 
       const revRows = revRes.status === 'fulfilled' ? revRes.value || [] : [];
@@ -274,6 +288,10 @@ export function AdminDashboard() {
     stock_quantity: '50',
     is_flash_sale: false,
     flash_sale_ends_at: '',
+    is_preorder: false,
+    preorder_release_date: '',
+    preorder_starts_at: '',
+    preorder_max_per_user: '1',
     tags: '',
   });
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -292,6 +310,10 @@ export function AdminDashboard() {
       stock_quantity: '50',
       is_flash_sale: false,
       flash_sale_ends_at: '',
+      is_preorder: false,
+      preorder_release_date: '',
+      preorder_starts_at: '',
+      preorder_max_per_user: '1',
       tags: '',
     });
   };
@@ -329,8 +351,13 @@ export function AdminDashboard() {
         newProduct.is_flash_sale && newProduct.flash_sale_ends_at
           ? new Date(newProduct.flash_sale_ends_at).toISOString()
           : null;
+      const preorderStartsIso =
+        newProduct.is_preorder && newProduct.preorder_starts_at
+          ? new Date(newProduct.preorder_starts_at).toISOString()
+          : null;
+      const preorderMaxUser = Math.max(1, parseInt(newProduct.preorder_max_per_user || '1', 10) || 1);
 
-      const payload = {
+      const payload: Record<string, any> = {
         name: newProduct.name.trim(),
         description: newProduct.description.trim(),
         category: newProduct.category || defaultCategoryName,
@@ -348,6 +375,17 @@ export function AdminDashboard() {
               .filter(Boolean)
           : [],
       };
+
+      // Only include pre-order columns when enabled or already defined on the product row
+      const editingProduct = editingId ? products.find((item) => item.id === editingId) : null;
+      if (newProduct.is_preorder || (editingProduct && (editingProduct as any).is_preorder !== undefined)) {
+        payload.is_preorder = Boolean(newProduct.is_preorder);
+        payload.preorder_release_date = newProduct.is_preorder
+          ? newProduct.preorder_release_date || null
+          : null;
+        payload.preorder_starts_at = newProduct.is_preorder ? preorderStartsIso : null;
+        payload.preorder_max_per_user = newProduct.is_preorder ? preorderMaxUser : 1;
+      }
 
       if (editingId) {
         await updateProduct(editingId, payload);
@@ -369,15 +407,13 @@ export function AdminDashboard() {
 
   const handleEditProductClick = (p: Product) => {
     setEditingId(p.id);
-    const rawEnd = (p as any).flash_sale_ends_at;
-    let formattedEnd = '';
-    if (rawEnd) {
-      const dt = new Date(rawEnd);
-      if (!Number.isNaN(dt.getTime())) {
-        const offset = dt.getTimezoneOffset() * 60000;
-        formattedEnd = new Date(dt.getTime() - offset).toISOString().slice(0, 16);
-      }
-    }
+    const toLocalInput = (raw?: string | null) => {
+      if (!raw) return '';
+      const dt = new Date(raw);
+      if (Number.isNaN(dt.getTime())) return '';
+      const offset = dt.getTimezoneOffset() * 60000;
+      return new Date(dt.getTime() - offset).toISOString().slice(0, 16);
+    };
     setNewProduct({
       name: p.name,
       price: String(p.price ?? ''),
@@ -388,7 +424,13 @@ export function AdminDashboard() {
       inStock: (p as any).in_stock ?? p.inStock ?? (p.stock_quantity ?? 0) > 0,
       stock_quantity: String(p.stock_quantity ?? 0),
       is_flash_sale: Boolean(p.is_flash_sale),
-      flash_sale_ends_at: formattedEnd,
+      flash_sale_ends_at: toLocalInput((p as any).flash_sale_ends_at),
+      is_preorder: Boolean((p as any).is_preorder),
+      preorder_release_date: (p as any).preorder_release_date
+        ? String((p as any).preorder_release_date).slice(0, 10)
+        : '',
+      preorder_starts_at: toLocalInput((p as any).preorder_starts_at),
+      preorder_max_per_user: String((p as any).preorder_max_per_user ?? 1),
       tags: Array.isArray(p.tags) ? p.tags.join(', ') : '',
     });
     setActiveView('add-product');
@@ -638,6 +680,9 @@ export function AdminDashboard() {
   const pendingRefundsCount = refundRequests.filter(
     (r) => r.status === 'pending' || r.status === 'under_review'
   ).length;
+  const activePreordersCount = preorderClaims.filter(
+    (c) => c.status === 'reserved' || c.status === 'payment_submitted'
+  ).length;
   const totalAlertsCount =
     pendingOrdersCount + unreadMessagesCount + pendingReviewsCount + pendingRefundsCount;
 
@@ -650,6 +695,7 @@ export function AdminDashboard() {
       items: [
         { id: 'dashboard', label: 'Store Overview', icon: LayoutDashboard },
         { id: 'orders', label: 'Orders', icon: ShoppingBag, badge: pendingOrdersCount },
+        { id: 'preorders', label: 'Pre-Orders', icon: Clock, badge: activePreordersCount },
         { id: 'refunds', label: 'Refunds & Returns', icon: RotateCcw, badge: pendingRefundsCount },
         { id: 'messages', label: 'Customer Messages', icon: MessageSquare, badge: unreadMessagesCount },
         { id: 'reviews', label: 'Reviews & Testimonials', icon: Star, badge: pendingReviewsCount },
@@ -730,6 +776,39 @@ export function AdminDashboard() {
             onSaveAdminNote={handleSaveOrderNote}
             onViewReceipt={handleViewReceipt}
             onExportCsv={handleExportOrdersCsv}
+          />
+        );
+
+      case 'preorders':
+        return (
+          <AdminPreOrdersPanel
+            products={products}
+            claims={preorderClaims}
+            onRefresh={loadData}
+            onReleaseExpired={async () => {
+              try {
+                const count = await releaseExpiredPreorderHolds();
+                toast.success(
+                  count > 0
+                    ? `Released ${count} expired pre-order hold${count === 1 ? '' : 's'}.`
+                    : 'No expired pre-order holds found.'
+                );
+                await loadData();
+              } catch (err: any) {
+                toast.error(err?.message || 'Could not release holds. Make sure Section 19 SQL is applied.');
+              }
+            }}
+            onAddPreorderProduct={() => {
+              resetProductForm();
+              setNewProduct((prev) => ({
+                ...prev,
+                is_preorder: true,
+                preorder_max_per_user: '1',
+              }));
+              setActiveView('add-product');
+            }}
+            onEditProduct={handleEditProductClick}
+            onNavigate={setActiveView}
           />
         );
 

@@ -89,6 +89,7 @@ export function Footer() {
           <div>
             <h3 className="font-bold text-gray-900 dark:text-white mb-5">Quick Links</h3>
             <ul className="space-y-3">
+              <li><Link to="/pre-orders" className="text-gray-600 dark:text-gray-300 hover:text-primary dark:hover:text-blue-400 transition-colors font-semibold">Pre-Orders</Link></li>
               <li><Link to="/about" className="text-gray-600 dark:text-gray-300 hover:text-primary dark:hover:text-blue-400 transition-colors">About Us</Link></li>
               <li><Link to="/contact" className="text-gray-600 dark:text-gray-300 hover:text-primary dark:hover:text-blue-400 transition-colors">Contact Support</Link></li>
               <li><Link to="/track-order" className="text-gray-600 dark:text-gray-300 hover:text-primary dark:hover:text-blue-400 transition-colors">Track Order</Link></li>

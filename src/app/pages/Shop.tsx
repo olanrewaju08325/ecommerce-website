@@ -19,6 +19,7 @@ export function Shop() {
   const sortOrder = searchParams.get('sort') || 'Featured';
   const page = parseInt(searchParams.get('page') || '1');
   const maxPrice = parseInt(searchParams.get('maxPrice') || '500000');
+  const releaseType = (searchParams.get('type') as 'all' | 'standard' | 'preorder') || 'all';
   
   const [products, setProducts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -52,7 +53,8 @@ export function Shop() {
         sort: sortOrder,
         page: pageNum,
         limit: limit,
-        maxPrice: maxPrice
+        maxPrice: maxPrice,
+        isPreorder: releaseType === 'preorder' ? true : releaseType === 'standard' ? false : undefined,
       });
 
       if (isNewSearch) {
@@ -86,7 +88,7 @@ export function Shop() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [selectedCategory, searchQuery, sortOrder, page, maxPrice]);
+  }, [selectedCategory, searchQuery, sortOrder, page, maxPrice, releaseType]);
 
   const handleLoadMore = () => {
     updateFilters({ page: (page + 1).toString() });
@@ -208,9 +210,31 @@ export function Shop() {
       {/* Product Grid */}
       <div className="flex-1 min-w-0">
         <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
-          <p className="text-gray-600 dark:text-gray-300 text-sm">
-            Showing <span className="font-semibold text-gray-900 dark:text-white">{products.length}</span> of <span className="font-bold">{totalCount}</span> results
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 p-1">
+              {[
+                { id: 'all', label: 'All Items' },
+                { id: 'standard', label: 'Ready Stock' },
+                { id: 'preorder', label: 'Pre-Orders' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => updateFilters({ type: tab.id === 'all' ? null : tab.id })}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                    releaseType === tab.id
+                      ? 'bg-white dark:bg-gray-800 text-primary dark:text-blue-400 shadow-sm'
+                      : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-gray-600 dark:text-gray-300 text-sm">
+              Showing <span className="font-semibold text-gray-900 dark:text-white">{products.length}</span> of <span className="font-bold">{totalCount}</span> results
+            </p>
+          </div>
           <select 
             value={sortOrder}
             aria-label="Sort products"

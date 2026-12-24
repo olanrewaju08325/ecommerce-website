@@ -10,6 +10,7 @@ import {
   RefreshCcw,
   X,
   Minus,
+  Clock,
 } from 'lucide-react';
 import { Product } from '../../data/products';
 import { formatNaira } from '../../../lib/utils';
@@ -32,6 +33,10 @@ interface ProductFormState {
   stock_quantity: string;
   is_flash_sale: boolean;
   flash_sale_ends_at: string;
+  is_preorder: boolean;
+  preorder_release_date: string;
+  preorder_starts_at: string;
+  preorder_max_per_user: string;
   tags: string;
 }
 
@@ -282,6 +287,12 @@ export function AdminProductsListPanel({
                         <h3 className="font-bold text-slate-900 dark:text-white text-sm leading-snug line-clamp-2">
                           {product.name}
                         </h3>
+                        {product.is_preorder && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200 text-[11px] font-semibold shrink-0">
+                            <Clock className="w-3 h-3" aria-hidden="true" />
+                            Pre-Order
+                          </span>
+                        )}
                         {product.is_flash_sale && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200 text-[11px] font-semibold shrink-0">
                             <Zap className="w-3 h-3" aria-hidden="true" />
@@ -407,6 +418,11 @@ export function AdminProductsListPanel({
                               <span className="font-semibold text-sm text-slate-900 dark:text-white truncate">
                                 {product.name}
                               </span>
+                              {product.is_preorder && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200 text-[11px] font-semibold">
+                                  <Clock className="w-3 h-3" aria-hidden="true" /> Pre-Order
+                                </span>
+                              )}
                               {product.is_flash_sale && (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200 text-[11px] font-semibold">
                                   <Zap className="w-3 h-3" aria-hidden="true" /> Flash Sale
@@ -755,6 +771,84 @@ export function AdminProductFormPanel({
                     onChange={(e) => onChange({ ...product, flash_sale_ends_at: e.target.value })}
                     className={adminInputClass}
                   />
+                </div>
+              )}
+            </div>
+
+            {/* Pre-Order / Early Release Drop Toggle */}
+            <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Clock className="w-4 h-4 text-amber-600" aria-hidden="true" />
+                    Pre-Order / Early Release Item
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                    Buyers tap fast to reserve before release day
+                  </span>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    aria-label="Enable early-release pre-order"
+                    className="sr-only peer"
+                    checked={product.is_preorder}
+                    onChange={(e) => onChange({ ...product, is_preorder: e.target.checked })}
+                  />
+                  <div className="w-11 h-6 bg-slate-300 dark:bg-slate-700 rounded-full peer peer-checked:bg-amber-600 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5" />
+                </label>
+              </div>
+
+              {product.is_preorder && (
+                <div className="space-y-3 pt-1">
+                  <div>
+                    <label htmlFor="prod-po-release" className={adminLabelClass}>
+                      Release / Shipping Date
+                    </label>
+                    <input
+                      id="prod-po-release"
+                      type="date"
+                      required={product.is_preorder}
+                      value={product.preorder_release_date}
+                      onChange={(e) =>
+                        onChange({ ...product, preorder_release_date: e.target.value })
+                      }
+                      className={adminInputClass}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="prod-po-start" className={adminLabelClass}>
+                      Drop Opening Time (Optional)
+                    </label>
+                    <input
+                      id="prod-po-start"
+                      type="datetime-local"
+                      value={product.preorder_starts_at}
+                      onChange={(e) =>
+                        onChange({ ...product, preorder_starts_at: e.target.value })
+                      }
+                      className={adminInputClass}
+                    />
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                      Leave blank to allow fastest-tap pre-orders immediately.
+                    </p>
+                  </div>
+                  <div>
+                    <label htmlFor="prod-po-limit" className={adminLabelClass}>
+                      Max Units Per Customer
+                    </label>
+                    <input
+                      id="prod-po-limit"
+                      type="number"
+                      min="1"
+                      max="20"
+                      value={product.preorder_max_per_user}
+                      onChange={(e) =>
+                        onChange({ ...product, preorder_max_per_user: e.target.value })
+                      }
+                      className={adminInputClass}
+                    />
+                  </div>
                 </div>
               )}
             </div>

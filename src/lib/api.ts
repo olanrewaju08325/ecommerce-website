@@ -9,19 +9,21 @@ export interface FetchProductsOptions {
   page?: number;
   limit?: number;
   isFlashSale?: boolean;
+  isPreorder?: boolean;
   minPrice?: number | null;
   maxPrice?: number | null;
 }
 
 // Fetch products with full support for Sorting, Pagination, and Flash Sales
 export async function fetchProducts(options: FetchProductsOptions = {}): Promise<{ data: Product[], count: number }> {
-  const { category, search, sort, page = 1, limit = 12, isFlashSale } = options;
+  const { category, search, sort, page = 1, limit = 12, isFlashSale, isPreorder } = options;
   
   let query = supabase.from('products').select('*', { count: 'exact' });
   
   if (category && category !== 'All' && category !== null) query = query.eq('category', category);
   if (search) query = query.ilike('name', `%${search}%`);
   if (isFlashSale) query = query.eq('is_flash_sale', true);
+  if (isPreorder !== undefined) query = query.eq('is_preorder', isPreorder);
   if (options.minPrice !== undefined && options.minPrice !== null) query = query.gte('price', options.minPrice);
   if (options.maxPrice !== undefined && options.maxPrice !== null) query = query.lte('price', options.maxPrice);
   
@@ -1055,4 +1057,181 @@ export async function updateRefundRequest(
   }
   return data as RefundRequestRecord;
 }
+
+// ============================================================
+// Atomic Pre-Order Drops (Fastest-Tap Server Lock + Early Release)
+// ============================================================
+export type PreorderClaimStatus =
+  | 'reserved'
+  | 'payment_submitted'
+  | 'confirmed'
+  | 'expired'
+  | 'cancelled';
+
+export interface PreorderClaimRecord {
+  id: string;
+  product_id: string;
+  order_id: string;
+  customer_id: string;
+  quantity: number;
+  unit_price: number;
+  claim_rank: number;
+  claimed_at: string;
+  expires_at: string;
+  status: PreorderClaimStatus;
+  created_at: string;
+  updated_at?: string;
+  product?: {
+    id: string;
+    name: string;
+    image_url?: string;
+    price?: number;
+    sale_price?: number | null;
+    preorder_release_date?: string | null;
+    stock_quantity?: number;
+  } | null;
+  order?: {
+    id: string;
+    status?: string;
+    payment_status?: string;
+    total_amount?: number;
+    shipping_fee?: number;
+    shipping_location?: string;
+    customer_name?: string;
+    customer_phone?: string;
+    delivery_address?: string;
+    payment_method?: string;
+    payment_reference?: string;
+    payment_receipt_url?: string;
+  } | null;
+}
+
+export async function fetchPreorderProducts(): Promise<Product[]> {
+  const { data, error } = await supabase
+    .from('products')
+    .select('*')
+    .eq('is_preorder', true)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    // Graceful empty list before Section 19 SQL is applied
+    console.warn('Could not load pre-order products:', error.message);
+    return [];
+  }
+  return (data || []) as Product[];
+}
+
+export async function claimPreorderSlot(
+  productId: string,
+  quantity = 1
+): Promise<PreorderClaimRecord> {
+  const { data, error } = await supabase.rpc('claim_preorder_secure', {
+    p_product_id: productId,
+    p_quantity: Math.max(1, Math.floor(Number(quantity) || 1)),
+  });
+
+  if (error) throw error;
+  return (Array.isArray(data) ? data[0] : data) as PreorderClaimRecord;
+}
+
+export async function completePreorderCheckout(params: {
+  claimId: string;
+  customerName: string;
+  customerPhone: string;
+  deliveryAddress: string;
+  shippingZoneId?: string | null;
+  shippingLocation?: string | null;
+  shippingFee?: number;
+  paymentMethod?: string | null;
+  paymentReference?: string | null;
+  paymentReceiptUrl?: string | null;
+}): Promise<{
+  order_id: string;
+  claim_id: string;
+  total_amount: number;
+  shipping_fee: number;
+  shipping_location: string;
+}> {
+  const { data, error } = await supabase.rpc('complete_preorder_checkout_secure', {
+    p_claim_id: params.claimId,
+    p_customer_name: params.customerName.trim(),
+    p_customer_phone: params.customerPhone.trim(),
+    p_delivery_address: params.deliveryAddress.trim(),
+    p_shipping_zone_id: params.shippingZoneId || null,
+    p_shipping_location: params.shippingLocation || null,
+    p_shipping_fee: Number(params.shippingFee ?? 0),
+    p_payment_method: params.paymentMethod || 'Manual Bank Transfer',
+    p_payment_reference: params.paymentReference?.trim() || null,
+    p_payment_receipt_url: params.paymentReceiptUrl || null,
+  });
+
+  if (error) throw error;
+  const result = (Array.isArray(data) ? data[0] : data) as {
+    order_id: string;
+    claim_id: string;
+    total_amount: number;
+    shipping_fee: number;
+    shipping_location: string;
+  };
+  return result;
+}
+
+export async function cancelPreorderClaim(claimId: string) {
+  const { data, error } = await supabase.rpc('cancel_preorder_claim_secure', {
+    p_claim_id: claimId,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function fetchMyPreorderClaims(userId: string): Promise<PreorderClaimRecord[]> {
+  const buildQuery = (withJoins: boolean) =>
+    supabase
+      .from('preorder_claims')
+      .select(
+        withJoins
+          ? '*, product:products(id, name, image_url, price, sale_price, preorder_release_date, stock_quantity), order:orders(id, status, payment_status, total_amount, shipping_fee, shipping_location, customer_name, customer_phone, delivery_address, payment_method, payment_reference, payment_receipt_url)'
+          : '*'
+      )
+      .eq('customer_id', userId)
+      .order('claimed_at', { ascending: false });
+
+  const first = await buildQuery(true);
+  if (!first.error) return (first.data || []) as PreorderClaimRecord[];
+
+  const fallback = await buildQuery(false);
+  if (fallback.error) {
+    console.warn('Could not load preorder_claims:', fallback.error.message);
+    return [];
+  }
+  return (fallback.data || []) as PreorderClaimRecord[];
+}
+
+export async function fetchAllPreorderClaims(): Promise<PreorderClaimRecord[]> {
+  const buildQuery = (withJoins: boolean) =>
+    supabase
+      .from('preorder_claims')
+      .select(
+        withJoins
+          ? '*, product:products(id, name, image_url, price, sale_price, preorder_release_date, stock_quantity), order:orders(id, status, payment_status, total_amount, shipping_fee, shipping_location, customer_name, customer_phone, delivery_address, payment_method, payment_reference, payment_receipt_url)'
+          : '*'
+      )
+      .order('claimed_at', { ascending: true });
+
+  const first = await buildQuery(true);
+  if (!first.error) return (first.data || []) as PreorderClaimRecord[];
+
+  const fallback = await buildQuery(false);
+  if (fallback.error) throw fallback.error;
+  return (fallback.data || []) as PreorderClaimRecord[];
+}
+
+export async function releaseExpiredPreorderHolds(productId?: string): Promise<number> {
+  const { data, error } = await supabase.rpc('release_expired_preorder_holds', {
+    p_product_id: productId || null,
+  });
+  if (error) throw error;
+  return Number(data || 0);
+}
+
 
