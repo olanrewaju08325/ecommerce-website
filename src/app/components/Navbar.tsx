@@ -105,7 +105,7 @@ export function Navbar() {
             <Link
               to="/"
               onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center gap-2 shrink-0 min-w-0"
+              className="flex items-center gap-2 min-w-0 flex-1 md:flex-initial lg:shrink-0"
               aria-label={`${settings.logo_text} home`}
             >
               {logoSrc ? (
@@ -115,7 +115,7 @@ export function Navbar() {
                   {settings.logo_text.charAt(0)}
                 </div>
               )}
-              <span className="font-extrabold text-gray-900 dark:text-white tracking-tight text-sm lg:text-base max-w-[140px] sm:max-w-[180px] truncate">
+              <span className="font-extrabold text-gray-900 dark:text-white tracking-tight text-sm lg:text-base sm:max-w-[180px] truncate">
                 {settings.logo_text}
               </span>
             </Link>
@@ -192,8 +192,8 @@ export function Navbar() {
             </div>
 
             {/* Right Section */}
-            <div className="flex items-center space-x-1 sm:space-x-3 shrink-0">
-              {/* PWA Install Button */}
+            <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
+              {/* PWA Install Button (hidden on phone top bar to avoid crowding; available inside mobile menu) */}
               <PWAInstallButton variant="navbar" />
 
               {/* Wishlist */}
@@ -227,7 +227,7 @@ export function Navbar() {
               {/* Auth Profile */}
               {user ? (
                 <DropdownMenu>
-                  <DropdownMenuTrigger aria-label="Account menu" className="px-1.5 py-1 outline-none rounded-xl">
+                  <DropdownMenuTrigger aria-label="Account menu" className="px-1 sm:px-1.5 py-1 outline-none rounded-xl shrink-0">
                     <div className="flex items-center gap-2 group cursor-pointer hover:opacity-85 transition-all">
                       <Avatar className="w-8 h-8 sm:w-9 sm:h-9 rounded-2xl border-2 border-primary/20 shadow-sm">
                         <AvatarFallback className="bg-primary/10 text-primary dark:text-blue-400 font-black text-sm uppercase">
@@ -279,7 +279,7 @@ export function Navbar() {
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
                 aria-expanded={mobileMenuOpen}
                 aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-                className="lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                className="lg:hidden min-w-[40px] min-h-[40px] shrink-0 flex items-center justify-center rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
               >
                 {mobileMenuOpen ? (
                   <X className="w-6 h-6 text-gray-800 dark:text-gray-200" aria-hidden="true" />

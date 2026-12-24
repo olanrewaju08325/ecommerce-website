@@ -250,7 +250,7 @@ export function PWAInstallButton({ variant = 'navbar', onAction }: PWAInstallBut
         type="button"
         onClick={handleInstallClick}
         aria-label="Install Lima Store app"
-        className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-primary/10 text-primary dark:text-blue-300 dark:bg-blue-500/15 hover:bg-primary hover:text-primary-foreground transition-all rounded-full text-[11px] sm:text-xs font-extrabold uppercase tracking-wider shadow-sm border border-primary/25 shrink-0 whitespace-nowrap"
+        className="hidden sm:flex items-center gap-1.5 px-3.5 py-2 bg-primary/10 text-primary dark:text-blue-300 dark:bg-blue-500/15 hover:bg-primary hover:text-primary-foreground transition-all rounded-full text-xs font-extrabold uppercase tracking-wider shadow-sm border border-primary/25 shrink-0 whitespace-nowrap"
       >
         <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span>Install</span>
